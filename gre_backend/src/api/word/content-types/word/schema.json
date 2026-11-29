@@ -1,0 +1,23 @@
+{
+  "kind": "collectionType",
+  "collectionName": "words",
+  "info": {
+    "singularName": "word",
+    "pluralName": "words",
+    "displayName": "Word",
+    "description": "One vocabulary card"
+  },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "masterId": { "type": "integer", "required": true, "unique": true },
+    "word": { "type": "string", "required": true, "unique": true },
+    "pos": { "type": "string" },
+    "meaningBn": { "type": "text" },
+    "meaningEn": { "type": "text" },
+    "syn": { "type": "text" },
+    "ant": { "type": "text" },
+    "sentence": { "type": "text" },
+    "isFreeTrial": { "type": "boolean", "default": false }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "strapi-provider-email-resend-http",
+  "version": "1.0.0",
+  "description": "Sends Strapi email over HTTPS instead of SMTP, because Railway blocks SMTP below the Pro plan.",
+  "main": "index.js",
+  "license": "MIT"
+}

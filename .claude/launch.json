@@ -1,0 +1,19 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "gre-frontend",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "gre_frontend", "run", "dev"],
+      "url": "http://localhost:3000",
+      "port": 3000
+    },
+    {
+      "name": "gre-backend",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "gre_backend", "run", "develop"],
+      "url": "http://localhost:1337",
+      "port": 1337
+    }
+  ]
+}

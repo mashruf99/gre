@@ -1,0 +1,25 @@
+{
+  "kind": "collectionType",
+  "collectionName": "quiz_sessions",
+  "info": {
+    "singularName": "quiz-session",
+    "pluralName": "quiz-sessions",
+    "displayName": "Quiz Session",
+    "description": "A timed quiz, scored on the server when it finishes"
+  },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "user": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user"
+    },
+    "wordIds": { "type": "json", "required": true },
+    "trial": { "type": "boolean", "default": false },
+    "deadline": { "type": "datetime", "required": true },
+    "seconds": { "type": "integer", "required": true },
+    "completed": { "type": "boolean", "default": false },
+    "score": { "type": "integer" }
+  }
+}
