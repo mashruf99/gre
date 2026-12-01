@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { PasswordField } from '@/components/kit/PasswordField';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
@@ -49,13 +50,28 @@ function SignupForm() {
   return (
     <AuthFrame>
       <h1>Create your account</h1>
-      <p className="mb-6 mt-1 text-sm text-muted-foreground">Free to start — study the free hand and take the timed assessment.</p>
+      <p className="mb-6 mt-1 text-sm text-muted-foreground">Free to start: study the free cards and take the free test.</p>
       <form onSubmit={submit} className="flex flex-col gap-4">
         <div>
           <label className="label" htmlFor="username">
-            Name
+            Username
           </label>
-          <input id="username" className="field" type="text" autoComplete="username" required minLength={3} value={username} onChange={(e) => setUsername(e.target.value)} />
+          <input
+            id="username"
+            className="field"
+            type="text"
+            autoComplete="username"
+            autoCapitalize="none"
+            required
+            minLength={3}
+            maxLength={30}
+            aria-describedby="username-hint"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+          />
+          <p id="username-hint" className="mt-1 text-xs text-muted-foreground">
+            At least 3 characters, and not already taken. You sign in with your email, not this.
+          </p>
         </div>
         <div>
           <label className="label" htmlFor="email">
@@ -67,7 +83,7 @@ function SignupForm() {
           <label className="label" htmlFor="password">
             Password
           </label>
-          <input id="password" className="field" type="password" autoComplete="new-password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} />
+          <PasswordField id="password" autoComplete="new-password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} />
           <p className="mt-1 text-xs text-muted-foreground">At least 6 characters.</p>
         </div>
         {error && (

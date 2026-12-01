@@ -36,7 +36,7 @@ export default function Home() {
 
         <main className="mx-auto grid w-full max-w-6xl flex-1 items-center gap-12 px-4 py-12 lg:grid-cols-[1.1fr_1fr] lg:py-20">
           <section>
-            <p className="font-mono text-xs font-bold text-primary">{BRAND_TAGLINE.toUpperCase()}</p>
+            <p className="font-mono text-xs font-bold text-accent-bright">{BRAND_TAGLINE.toUpperCase()}</p>
             <h1 className="mt-4 font-display text-4xl font-bold leading-tight sm:text-5xl">Learn every GRE word, one card at a time.</h1>
             <p className="mt-5 max-w-xl text-base leading-relaxed text-muted-foreground">
               Flashcards with honesty checks, five timed quiz formats and Bangla meanings for every word. Start with a free hand of cards and a
@@ -56,7 +56,7 @@ export default function Home() {
                 <span className="card-number">
                   01<small>♠</small>
                 </span>
-                <span className="rounded border bg-elevated px-2 py-1 font-mono text-[9px] uppercase">verb</span>
+                <span className="rounded border bg-elevated px-2 py-1 font-mono text-xs uppercase">verb</span>
               </div>
               <div className="word-center">
                 <p className="card-word">ABATE</p>
@@ -74,7 +74,7 @@ export default function Home() {
         <section id="how" className="mx-auto grid w-full max-w-6xl gap-4 px-4 pb-20 sm:grid-cols-2 lg:grid-cols-4">
           {FEATURES.map((f) => (
             <div key={f.title} className="metric-item">
-              <span className="font-display text-3xl text-primary" aria-hidden>
+              <span className="font-display text-3xl text-accent-bright" aria-hidden>
                 {f.suit}
               </span>
               <h2 className="mt-3 font-semibold">{f.title}</h2>

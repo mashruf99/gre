@@ -114,6 +114,9 @@
       "type": "boolean",
       "default": false
     },
+    "favoriteWords": {
+      "type": "json"
+    },
     "bonusUsedAt": {
       "type": "datetime",
       "private": true

@@ -17,7 +17,7 @@ export function WorkspaceGate({ children }: { children: ReactNode }) {
     }
   }, [loading, user, router]);
 
-  if (loading || !user) return <FullMessage text="Opening your study table…" />;
+  if (loading || !user) return <FullMessage text="Opening your workspace…" />;
   return (
     <WorkspaceProvider>
       <Shell>{children}</Shell>

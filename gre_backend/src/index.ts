@@ -24,6 +24,7 @@ const STAFF_BASE = [
   'api::study.study.state',
   'api::study.study.words',
   'api::study.study.progress',
+  'api::study.study.favorite',
   'api::study.study.startQuiz',
   'api::study.study.finishQuiz',
   'plugin::users-permissions.auth.logout',
@@ -33,6 +34,7 @@ const STAFF_BASE = [
 const ADMIN_ACTIONS = [
   'api::study.admin.users',
   'api::study.admin.deleteUser',
+  'api::study.admin.block',
   'api::study.admin.payments',
   'api::study.admin.approve',
   'api::study.admin.reject',
@@ -46,6 +48,9 @@ const OWNER_ACTIONS = [
   'api::study.admin.importWords',
   'api::study.admin.deleteWord',
   'api::study.admin.settings',
+  'api::study.admin.sales',
+  'api::study.admin.log',
+  'api::study.admin.words',
 ];
 
 /** Grants that must exist: role name → route actions. */
@@ -92,6 +97,7 @@ const REQUIRED_GRANTS: Record<string, string[]> = {
     'api::study.study.state',
     'api::study.study.words',
     'api::study.study.progress',
+    'api::study.study.favorite',
     'api::study.study.startQuiz',
     'api::study.study.finishQuiz',
     'api::study.study.submitPayment',
@@ -151,6 +157,12 @@ const FORBIDDEN_GRANTS: Record<string, string[]> = {
       'api::payment.payment.findOne',
       'api::study.admin.users',
       'api::study.admin.deleteUser',
+      'api::study.admin.block',
+      'api::study.admin.sales',
+      'api::study.admin.log',
+      'api::study.admin.words',
+      'api::admin-log.admin-log.find',
+      'api::admin-log.admin-log.findOne',
       'api::study.admin.extend',
       'api::study.admin.revoke',
       'api::study.admin.signOut',

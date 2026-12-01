@@ -1,0 +1,18 @@
+{
+  "kind": "collectionType",
+  "collectionName": "admin_logs",
+  "info": {
+    "singularName": "admin-log",
+    "pluralName": "admin-logs",
+    "displayName": "Admin Log",
+    "description": "What staff did: approvals, rejections, deletions, pass changes, word imports"
+  },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {},
+  "attributes": {
+    "actor": { "type": "string", "required": true },
+    "action": { "type": "string", "required": true },
+    "target": { "type": "string" },
+    "details": { "type": "json" }
+  }
+}

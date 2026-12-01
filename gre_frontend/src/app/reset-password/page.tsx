@@ -1,6 +1,7 @@
 'use client';
 
 import { Suspense, useState } from 'react';
+import { PasswordField } from '@/components/kit/PasswordField';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import PublicOnlyRoute from '@/components/auth/PublicOnlyRoute';
@@ -128,13 +129,12 @@ function ResetForm() {
           <label className="block text-sm font-medium mb-1 ">
             New password
           </label>
-          <input
-            type="password"
+          <PasswordField
+            autoComplete="new-password"
             required
             minLength={6}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="field"
           />
           <p className="text-xs text-muted-foreground mt-1">
             At least 6 characters.
@@ -145,13 +145,12 @@ function ResetForm() {
           <label className="block text-sm font-medium mb-1 ">
             Confirm password
           </label>
-          <input
-            type="password"
+          <PasswordField
+            autoComplete="new-password"
             required
             minLength={6}
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
-            className="field"
           />
         </div>
 

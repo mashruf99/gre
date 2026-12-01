@@ -30,8 +30,8 @@ export function JijiWidget({ state, message, docked = false }: { state: JijiStat
     <div className={`assistant-widget state-${mode} ${docked ? 'jiji-docked' : ''}`}>
       <div className="jiji-stage" aria-hidden dangerouslySetInnerHTML={{ __html: jijiArt[mode] }} />
       <div className="min-w-0">
-        <div className="font-mono text-[10px] font-bold text-primary">JIJI · {state}</div>
-        <p className="mt-1 text-xs leading-relaxed text-muted-foreground" aria-live="polite">
+        <div className="font-mono text-xs font-bold text-[var(--accent-bright)]">Jiji · {state.toLowerCase()}</div>
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
           {message}
         </p>
       </div>

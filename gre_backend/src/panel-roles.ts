@@ -82,12 +82,14 @@ const isSuperAdmin = (u: any) => (u?.roles ?? []).some((r: any) => r.code === 's
 export function protectStaffAccounts(strapi: any) {
   const check = async (where: any) => {
     const actor = await panelUser(strapi);
-    if (!actor || isSuperAdmin(actor)) return;
+    if (!actor) return;
     const targets: any[] = await strapi.db.query(USER).findMany({ where, populate: { role: true } });
-    if (targets.some((t) => ['admin', 'owner'].includes(t.role?.type))) {
+    if (!isSuperAdmin(actor) && targets.some((t) => ['admin', 'owner'].includes(t.role?.type))) {
       const { errors } = require('@strapi/utils');
       throw new errors.ApplicationError('Only a Super Admin can delete a website Admin or Owner account.');
     }
+    const { audit } = require('./utils/audit');
+    for (const t of targets) await audit(`${actor.email} (Strapi panel)`, 'user.delete', t.email, { id: t.id });
   };
   strapi.db.lifecycles.subscribe({
     models: [USER],

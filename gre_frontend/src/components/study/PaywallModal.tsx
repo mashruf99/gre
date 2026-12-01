@@ -6,6 +6,7 @@ import { Copy } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiJson } from '@/lib/api';
 import { Modal } from '@/components/kit/Modal';
+import { asciiDigits, longDate, shortDateTime } from '@/lib/format';
 import { useWs } from './Workspace';
 
 const WALLET_LABEL: Record<string, string> = { bkash: 'bKash', nagad: 'Nagad', rocket: 'Rocket', upay: 'Upay' };
@@ -24,15 +25,32 @@ export function PaywallModal() {
   if (!sel) return null;
   const bonus = ws.profile.earnedBonusMonth;
   const { trialSize, trialSeconds, bonusScore } = ws.rules;
+  const last = ws.lastPayment;
+  const walletName = WALLET_LABEL[wallet] ?? wallet;
+  // Rocket account numbers carry one extra check digit.
+  const phoneOk = wallet === 'rocket' ? /^01[3-9]\d{8}\d?$/.test(phone) : /^01[3-9]\d{8}$/.test(phone);
+
+  const copy = async (value: string, what: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast.success(`${what} copied`);
+    } catch {
+      toast.error('Copy is not available here. Please copy it by hand.');
+    }
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!/^01[3-9]\d{8}$/.test(phone)) {
-      toast.error('Enter the 11-digit number you sent from, starting with 01.');
+    if (!phoneOk) {
+      toast.error(
+        wallet === 'rocket'
+          ? 'Enter the Rocket number you sent from (11 or 12 digits, starting with 01).'
+          : 'Enter the 11-digit number you sent from, starting with 01.'
+      );
       return;
     }
     if (trx.trim().length < 6) {
-      toast.error('Enter the transaction ID from your wallet receipt.');
+      toast.error('Enter the transaction ID (TrxID) from your payment SMS.');
       return;
     }
     setBusy(true);
@@ -41,7 +59,7 @@ export function PaywallModal() {
         method: 'POST',
         body: JSON.stringify({ months, wallet, senderNumber: phone, transactionId: trx.trim() }),
       });
-      toast.success('Payment submitted — verification pending.');
+      toast.success('Payment submitted. We will verify it and start your pass.');
       setPhone('');
       setTrx('');
       await ws.reload();
@@ -60,116 +78,164 @@ export function PaywallModal() {
       title={ws.isPaid ? 'Extend your pass' : 'Unlock every word'}
       description={
         ws.isPaid
-          ? 'Keep your winning hand going. New months start when your current pass ends.'
-          : `The free hand covers ${ws.rules.openCards} cards. A pass opens all ${ws.totalWords} words, every letter and custom quizzes.`
+          ? `Your pass runs until ${longDate(ws.profile.accessExpiresAt)}. New months are added after that date.`
+          : `Free accounts study ${ws.rules.openCards} cards. A pass opens all ${ws.totalWords} words, every letter and every quiz.`
       }
     >
-      {!ws.isPaid && (
+      {last?.status === 'pending' && (
+        <div className="alert alert-warn" role="status">
+          <b>◷ Payment being verified</b>
+          <span className="block">
+            {last.amount}৳ by {WALLET_LABEL[last.wallet] ?? last.wallet}, TrxID <span className="font-mono">{last.transactionId}</span>, sent{' '}
+            {shortDateTime(last.submittedAt)}. Your pass starts as soon as it is approved, usually within a few hours.
+          </span>
+        </div>
+      )}
+      {last?.status === 'rejected' && (
+        <div className="alert alert-error" role="status">
+          <b>✕ Your last payment could not be verified</b>
+          <span className="block">
+            TrxID <span className="font-mono">{last.transactionId}</span>
+            {last.rejectionReason ? `: ${last.rejectionReason}` : ''}. Check the TrxID in your payment SMS and submit again below.
+          </span>
+        </div>
+      )}
+
+      {!ws.isPaid && !last && (
         <div className="trial-banner">
-          🎁 Score {bonusScore}/{trialSize} or more on the free {Math.round(trialSeconds / 60)}-minute assessment to get{' '}
-          <b>+1 month extra free</b> on any package.
+          🎁 Score {bonusScore}/{trialSize} or more on the free {Math.round(trialSeconds / 60)}-minute test and your first package gets{' '}
+          <b>one extra month free</b>.
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <Link href="/quiz?trial=1" className="btn btn-primary btn-sm" onClick={ws.closePaywall}>
-              Take the assessment →
+              Take the free test →
             </Link>
             {ws.profile.trialQuizScore !== null && (
               <span className="font-mono text-xs">
-                Last score: {ws.profile.trialQuizScore}/{trialSize}
+                Best score: {ws.profile.trialQuizScore}/{trialSize}
               </span>
             )}
           </div>
         </div>
       )}
 
-      {ws.pendingPayment && (
-        <p className="alert" style={{ borderColor: 'var(--warning)', color: 'var(--warning)' }}>
-          ◷ Verification pending — we’re checking your payment. Your pass starts as soon as it is approved.
-        </p>
-      )}
+      <Step n={1} title="Choose a package">
+        <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Package">
+          {ws.plans.map((p) => (
+            <button
+              key={p.months}
+              type="button"
+              role="radio"
+              aria-checked={months === p.months}
+              className={`btn btn-outline h-auto min-h-24 flex-col px-2 py-3 ${months === p.months ? 'border-primary! bg-[var(--accent-soft)]!' : ''}`}
+              onClick={() => setMonths(p.months)}
+            >
+              {p.best && <span className="text-xs font-semibold text-[var(--accent-bright)]">Best value</span>}
+              <span className="text-sm">{p.label}</span>
+              <span className="font-mono text-xl">{p.bdt}৳</span>
+              {bonus && <span className="text-xs text-success">+1 free = {p.months + 1} months</span>}
+            </button>
+          ))}
+        </div>
+        {bonus && <p className="text-sm text-success">🎉 Test bonus: you get {sel.months + 1} months for {sel.bdt}৳.</p>}
+      </Step>
 
-      <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Package">
-        {ws.plans.map((p) => (
-          <button
-            key={p.months}
-            type="button"
-            role="radio"
-            aria-checked={months === p.months}
-            className={`btn btn-outline h-auto min-h-24 flex-col px-2 py-3 ${months === p.months ? 'border-primary! bg-[var(--accent-soft)]!' : ''}`}
-            onClick={() => setMonths(p.months)}
-          >
-            {p.best && <span className="text-[9px] text-primary">BEST VALUE</span>}
-            <span className="text-xs">{p.label}</span>
-            <span className="font-mono text-xl">{p.bdt}৳</span>
-            {bonus && <span className="text-[10px] text-success">+1 = {p.months + 1} months</span>}
+      <Step n={2} title="Choose your wallet">
+        <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-label="Wallet">
+          {ws.wallets.map((w) => (
+            <button
+              key={w}
+              type="button"
+              role="radio"
+              aria-checked={wallet === w}
+              className={`btn btn-outline wallet-card wallet-${w} ${wallet === w ? 'border-primary! bg-[var(--accent-soft)]!' : ''}`}
+              onClick={() => setWallet(w)}
+            >
+              <WalletLogo wallet={w} />
+              <span className="text-xs text-foreground">{WALLET_LABEL[w] ?? w}</span>
+            </button>
+          ))}
+        </div>
+      </Step>
+
+      <Step n={3} title={`Send ${sel.bdt}৳ with ${walletName}`}>
+        <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
+          <li>
+            Open the {walletName} app and choose <b className="text-foreground">Send Money</b> (not Payment or Cash Out).
+          </li>
+          <li>Send exactly the amount below to this number.</li>
+          <li>Keep the SMS: it has the transaction ID (TrxID) you need in step 4.</li>
+        </ol>
+        <div className="grid grid-cols-[1fr_auto] gap-2">
+          <button type="button" className="btn btn-outline h-auto min-w-0 flex-col py-2" onClick={() => copy(ws.walletNumber, 'Number')}>
+            <span className="text-xs text-muted-foreground">Number</span>
+            <span className="flex items-center gap-2 font-mono text-base text-[var(--accent-bright)] sm:text-lg">
+              {ws.walletNumber}
+              <Copy size={16} aria-hidden />
+            </span>
           </button>
-        ))}
-      </div>
-      {bonus && (
-        <p className="text-xs text-success">
-          🎉 Assessment bonus: {sel.months} + 1 = {sel.months + 1} months for {sel.bdt} BDT
-        </p>
-      )}
-
-      <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-label="Wallet">
-        {ws.wallets.map((w) => (
-          <button
-            key={w}
-            type="button"
-            role="radio"
-            aria-checked={wallet === w}
-            className={`btn btn-outline wallet-card wallet-${w} ${wallet === w ? 'border-primary! bg-[var(--accent-soft)]!' : ''}`}
-            onClick={() => setWallet(w)}
-          >
-            <WalletLogo wallet={w} />
-            <span className="text-[10px] text-foreground">{WALLET_LABEL[w] ?? w}</span>
+          <button type="button" className="btn btn-outline h-auto flex-col px-4 py-2" onClick={() => copy(String(sel.bdt), 'Amount')}>
+            <span className="text-xs text-muted-foreground">Amount</span>
+            <span className="flex items-center gap-2 font-mono text-lg text-[var(--accent-bright)]">
+              {sel.bdt}৳
+              <Copy size={16} aria-hidden />
+            </span>
           </button>
-        ))}
-      </div>
+        </div>
+      </Step>
 
-      <div className="border-y py-4 text-center">
-        <p className="text-xs text-muted-foreground">Send Money (personal) · {sel.bdt} BDT</p>
-        <button
-          type="button"
-          className="btn btn-ghost mt-1 font-mono text-xl text-primary"
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(ws.walletNumber);
-              toast.success('Number copied');
-            } catch {
-              toast.error('Copy unavailable — please copy the number by hand.');
-            }
-          }}
-        >
-          {ws.walletNumber}
-          <Copy size={16} />
-        </button>
-        <p className="mt-1 text-[10px] text-muted-foreground">
-          Send to this number with {WALLET_LABEL[wallet] ?? wallet}, then enter the details below.
-        </p>
-      </div>
+      <Step n={4} title="Tell us about the payment">
+        <form onSubmit={submit} className="flex flex-col gap-2">
+          <label className="text-sm" htmlFor="pay-phone">
+            The number you sent from
+          </label>
+          <input
+            id="pay-phone"
+            className="field"
+            type="tel"
+            inputMode="numeric"
+            autoComplete="tel"
+            maxLength={wallet === 'rocket' ? 12 : 11}
+            placeholder={wallet === 'rocket' ? '01XXXXXXXXX or 01XXXXXXXXXX' : '01XXXXXXXXX'}
+            value={phone}
+            onChange={(e) => setPhone(asciiDigits(e.target.value).replace(/\D/g, ''))}
+          />
+          <label className="text-sm" htmlFor="pay-trx">
+            Transaction ID (TrxID)
+          </label>
+          <input
+            id="pay-trx"
+            className="field font-mono uppercase"
+            autoCapitalize="characters"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="e.g. 9BG7XK2QPL"
+            value={trx}
+            onChange={(e) => setTrx(asciiDigits(e.target.value).replace(/[^0-9a-z]/gi, '').toUpperCase())}
+          />
+          <p className="text-xs text-muted-foreground">The TrxID is in the confirmation SMS from {walletName}, and in the app&apos;s transaction history.</p>
+          <button className="btn btn-primary btn-lg" disabled={busy || ws.pendingPayment}>
+            {busy ? 'Submitting…' : ws.pendingPayment ? 'Waiting for verification' : `Submit ${sel.bdt}৳ payment`}
+          </button>
+        </form>
+      </Step>
 
-      <form onSubmit={submit} className="flex flex-col gap-2">
-        <input
-          className="field"
-          aria-label="Sender mobile number"
-          inputMode="numeric"
-          maxLength={11}
-          placeholder="Sender mobile number (11 digits)"
-          value={phone}
-          onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
-        />
-        <input
-          className="field"
-          aria-label="Transaction ID"
-          placeholder="Transaction ID (TrxID)"
-          value={trx}
-          onChange={(e) => setTrx(e.target.value.replace(/\s/g, ''))}
-        />
-        <button className="btn btn-primary btn-lg" disabled={busy || ws.pendingPayment}>
-          {busy ? 'Submitting…' : ws.pendingPayment ? 'Verification pending' : `Submit ${sel.bdt} BDT payment`}
-        </button>
-      </form>
+      <p className="text-center text-xs text-muted-foreground">
+        We check every payment by hand, usually within a few hours.
+        {ws.support && <> Need help? {ws.support}</>}
+      </p>
     </Modal>
+  );
+}
+
+function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2" aria-label={`Step ${n}: ${title}`}>
+      <h3 className="flex items-center gap-2 text-sm font-semibold">
+        <span className="grid size-6 place-items-center rounded-full bg-[var(--accent-soft)] font-mono text-xs text-[var(--accent-bright)]">{n}</span>
+        {title}
+      </h3>
+      {children}
+    </section>
   );
 }
 

@@ -6,7 +6,7 @@ export function PublicHeader({ right }: { right?: ReactNode }) {
   return (
     <header className="public-header">
       <Link href="/" className="flex items-center gap-3 font-display text-xl font-bold">
-        <span className="text-3xl text-primary" aria-hidden>
+        <span className="text-3xl text-accent-bright" aria-hidden>
           ♠
         </span>
         {BRAND_NAME}

@@ -1,4 +1,5 @@
 import { errors } from '@strapi/utils';
+import { paymentApproved, paymentRejected } from '../../../utils/notify';
 
 const { ApplicationError, NotFoundError, ValidationError } = errors;
 
@@ -146,6 +147,9 @@ export default {
       },
     });
 
+    if (fresh?.user?.email && fresh.periodEnd) {
+      void paymentApproved(fresh.user.email, Number(fresh.totalMonths) || 1, fresh.periodEnd);
+    }
     return fresh;
   },
 
@@ -218,6 +222,7 @@ export default {
       },
     });
 
+    if (updated?.user?.email) void paymentRejected(updated.user.email, reason.trim(), updated.transactionId);
     return updated;
   },
 

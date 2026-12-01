@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { Cinzel, Hind_Siliguri, JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
-import { Toaster } from 'sonner';
+import { ThemedToaster } from '@/components/kit/ThemedToaster';
 import './globals.css';
 import { AuthProvider } from '@/context/AuthContext';
 import { BRAND_NAME } from '@/lib/brand';
@@ -26,9 +26,11 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
+  // Lets the bottom nav sit above the iPhone home bar (env(safe-area-inset-*)).
+  viewportFit: 'cover',
   themeColor: [
     { media: '(prefers-color-scheme: dark)', color: '#060709' },
-    { media: '(prefers-color-scheme: light)', color: '#d4d4d8' },
+    { media: '(prefers-color-scheme: light)', color: '#e4e4e7' },
   ],
 };
 
@@ -55,7 +57,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="min-h-dvh">
         <AuthProvider>{children}</AuthProvider>
-        <Toaster position="top-center" richColors closeButton />
+        <ThemedToaster />
       </body>
     </html>
   );

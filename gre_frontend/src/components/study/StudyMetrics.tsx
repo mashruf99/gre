@@ -4,17 +4,22 @@ import { dailyTarget, todayKey } from '@/lib/words';
 import { useWs } from './Workspace';
 
 export function StudyMetrics() {
-  const { profile, totalWords, mastered, history, dailyLog, examDate, setTarget } = useWs();
-  const count = Object.keys(mastered).length;
-  const weak = Object.values(history).filter((h) => h.status === 'weak').length;
+  const { profile, totalWords, mastered, history, dailyLog, examDate, setTarget, isPaid, freeWords, rules } = useWs();
+  // A free account counts against the cards it can open, not the whole list.
+  const pool = isPaid ? totalWords : Math.min(rules.openCards, freeWords.length);
+  const poolWords = isPaid ? null : new Set(freeWords.slice(0, rules.openCards).map((w) => w.word));
+  const inPool = (w: string) => !poolWords || poolWords.has(w);
+  const count = Object.keys(mastered).filter(inPool).length;
+  const weak = Object.entries(history).filter(([w, h]) => inPool(w) && h.status === 'weak').length;
+  const seen = Object.keys(history).filter(inPool).length;
   const done = dailyLog[todayKey()] ?? 0;
-  const quota = profile.customDailyTarget ?? dailyTarget(totalWords - count, examDate);
-  const hands = Math.floor(Object.values(dailyLog).reduce((a, b) => a + b, 0) / 20);
+  const quota = profile.customDailyTarget ?? dailyTarget(pool - count, examDate);
+  const total = Object.values(dailyLog).reduce((a, b) => a + b, 0);
 
   return (
     <div className="bento-row no-scrollbar">
       <section className="metric-item">
-        <div className="metric-label">♠ DAILY TARGET HAND</div>
+        <div className="metric-label">♠ Today&apos;s target</div>
         <div className="flex items-center justify-between">
           <div className="metric-number">
             {done}
@@ -28,7 +33,7 @@ export function StudyMetrics() {
             type="number"
             min={1}
             max={5000}
-            className="field h-7 w-20 text-xs"
+            className="field h-11 w-24"
             placeholder="Auto"
             value={profile.customDailyTarget ?? ''}
             step={1}
@@ -39,29 +44,29 @@ export function StudyMetrics() {
               setTarget(e.target.value && Number.isFinite(n) ? Math.max(1, Math.min(5000, n)) : null);
             }}
           />
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTarget(profile.customDailyTarget === null ? 20 : null)}>
-            {profile.customDailyTarget === null ? '✎ Set manually' : 'Use auto'}
+          <button type="button" className="btn btn-ghost" onClick={() => setTarget(profile.customDailyTarget === null ? 20 : null)}>
+            {profile.customDailyTarget === null ? '✎ Set my own' : 'Use exam date'}
           </button>
         </div>
       </section>
       <section className="metric-item">
-        <div className="metric-label">♥ CLEARED & MASTERED</div>
+        <div className="metric-label">♥ Mastered{isPaid ? '' : ' (free cards)'}</div>
         <div className="flex items-center justify-between">
           <div className="metric-number">
             {count}
-            <span> / {totalWords}</span>
+            <span> / {pool}</span>
           </div>
-          <Ring value={totalWords ? count / totalWords : 0} />
+          <Ring value={pool ? count / pool : 0} />
         </div>
-        <p className="text-xs text-muted-foreground">
-          {weak} in practice pile · {Math.max(0, totalWords - Object.keys(history).length)} unseen
+        <p className="text-sm text-muted-foreground">
+          {weak} to practise · {Math.max(0, pool - seen)} not seen yet
         </p>
       </section>
       <section className="metric-item">
-        <div className="metric-label">♦ TABLE ENGAGEMENT</div>
+        <div className="metric-label">♦ Cards studied</div>
         <div className="metric-number">
-          {hands}
-          <span> hands played</span>
+          {total}
+          <span> in total</span>
         </div>
         <div className="heatmap">
           {Array.from({ length: 14 }, (_, i) => {
@@ -72,7 +77,7 @@ export function StudyMetrics() {
             return <div key={key} title={`${key}: ${n} cards`} data-level={n === 0 ? 0 : n < 5 ? 1 : n < 10 ? 2 : n < 20 ? 3 : 4} />;
           })}
         </div>
-        <p className="mt-2 text-[10px] text-muted-foreground">Last 14 days</p>
+        <p className="mt-2 text-xs text-muted-foreground">Last 14 days</p>
       </section>
     </div>
   );

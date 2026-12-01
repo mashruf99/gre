@@ -3,13 +3,15 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { LogOut, Minus, Moon, Plus, Settings, Sun } from 'lucide-react';
+import { LogOut, Minus, Moon, Plus, Settings, Sun, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/context/AuthContext';
 import { apiJson } from '@/lib/api';
 import { BRAND_NAME } from '@/lib/brand';
 import { ACCENTS, getAccent, getScale, isDark, setAccent, setDark, setScale, type Accent } from '@/lib/prefs';
+import { longDate } from '@/lib/format';
 import { streakOf } from '@/lib/words';
+import { PasswordField } from '@/components/kit/PasswordField';
 import { AmbientCanvas } from './AmbientCanvas';
 import { JijiWidget, type JijiState } from './Jiji';
 import { Modal } from '@/components/kit/Modal';
@@ -17,11 +19,12 @@ import { PaywallModal } from './PaywallModal';
 import { useWs } from './Workspace';
 
 const TABS = [
-  { href: '/study', label: 'Word Deck', suit: '♠' },
-  { href: '/vault', label: 'Word Database', suit: '♦' },
-  { href: '/history', label: 'Learning History', suit: '♣' },
-  { href: '/quiz', label: 'Alphabet Quiz', suit: '♥' },
+  { href: '/study', label: 'Word Deck', short: 'Deck', suit: '♠' },
+  { href: '/vault', label: 'Learning progress', short: 'Progress', suit: '♦' },
+  { href: '/quiz', label: 'Quiz', short: 'Quiz', suit: '♥' },
 ];
+
+const LEAVE_QUIZ = 'Leave the quiz? Your answers so far will not be scored.';
 
 /** A study minute counts when the tab is visible and something was tapped in the last two minutes. */
 function useStudyClock(add: (s: number) => void) {
@@ -58,7 +61,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const [now] = useState(() => Date.now());
   const [jiji, setJiji] = useState<{ state: JijiState; message: string }>({
     state: 'IDLE',
-    message: 'Your next winning hand starts with one word.',
+    message: 'One word at a time. You have got this.',
   });
 
   useEffect(() => {
@@ -69,7 +72,25 @@ export function Shell({ children }: { children: ReactNode }) {
 
   useStudyClock(ws.addStudyTime);
 
-  const tabs = ws.isAdmin ? [...TABS, { href: '/admin', label: 'Admin', suit: '⚙' }] : TABS;
+  const tabs = ws.isAdmin ? [...TABS, { href: '/admin', label: 'Admin', short: 'Admin', suit: '⚙' }] : TABS;
+  // A running quiz is lost on navigation, so leaving it asks first.
+  const guard = (e: React.MouseEvent) => {
+    if (ws.quizActive && !window.confirm(LEAVE_QUIZ)) e.preventDefault();
+  };
+
+  // Tell the student once when a payment has been approved.
+  const lp = ws.lastPayment;
+  useEffect(() => {
+    if (lp?.status !== 'approved') return;
+    const key = `gre_seen_payment_${lp.transactionId}`;
+    try {
+      if (localStorage.getItem(key)) return;
+      localStorage.setItem(key, '1');
+    } catch {
+      return;
+    }
+    toast.success(`Payment approved. Your pass is active until ${longDate(ws.profile.accessExpiresAt)}.`, { duration: 8000 });
+  }, [lp?.status, lp?.transactionId, ws.profile.accessExpiresAt]);
   const streak = streakOf(ws.dailyLog);
   const daysLeft = ws.profile.accessExpiresAt
     ? Math.ceil((new Date(ws.profile.accessExpiresAt).getTime() - now) / 86400000)
@@ -97,7 +118,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="sidebar-caption">YOUR STUDY TABLE</div>
           <nav>
             {tabs.map((t) => (
-              <Link key={t.href} href={t.href} className={`sidebar-link ${path === t.href ? 'active' : ''}`} aria-current={path === t.href ? 'page' : undefined}>
+              <Link key={t.href} href={t.href} onClick={guard} className={`sidebar-link ${path === t.href ? 'active' : ''}`} aria-current={path === t.href ? 'page' : undefined}>
                 <span aria-hidden>{t.suit}</span>
                 {t.label}
               </Link>
@@ -106,8 +127,8 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="sidebar-bottom">
             <div className="mb-4 border-t pt-4">
               <p className="truncate text-xs text-muted-foreground">{ws.user.email}</p>
-              <p className="mt-1 font-mono text-xs text-primary">
-                {ws.isOwner ? 'UNLIMITED · OWNER' : ws.isAdmin ? 'UNLIMITED · ADMIN' : ws.isPaid ? 'ACTIVE PRO PASS' : 'FREE STUDY HAND'}
+              <p className="mt-1 font-mono text-xs text-accent-bright">
+                {ws.isOwner ? 'Owner' : ws.isAdmin ? 'Admin' : ws.isPaid ? `Pass until ${longDate(ws.profile.accessExpiresAt)}` : 'Free account'}
               </p>
             </div>
             <JijiWidget state={jiji.state} message={jiji.message} />
@@ -115,8 +136,28 @@ export function Shell({ children }: { children: ReactNode }) {
         </aside>
 
         <div className="workspace-main">
-          <div className="mobile-brand">♠ {BRAND_NAME}</div>
+          <div className="mobile-brand">
+            <span>♠ {BRAND_NAME}</span>
+            <button type="button" className="btn btn-ghost btn-icon" aria-label="Account and settings" onClick={() => setSettings(true)}>
+              <UserRound size={20} />
+            </button>
+          </div>
           <header className="utility-pills no-scrollbar">
+            {!ws.isAdmin && lp?.status === 'pending' ? (
+              <button type="button" className="utility-pill status-pill text-warning" onClick={ws.openPaywall}>
+                ◷ Payment being verified
+              </button>
+            ) : !ws.isAdmin && lp?.status === 'rejected' && !ws.isPaid ? (
+              <button type="button" className="utility-pill status-pill text-destructive" onClick={ws.openPaywall}>
+                ✕ Payment not verified: fix it
+              </button>
+            ) : (
+              !ws.isPaid && (
+                <button type="button" className="utility-pill status-pill" onClick={ws.openPaywall}>
+                  🔓 Unlock all words
+                </button>
+              )
+            )}
             <span className="utility-pill">🔥 Streak: {streak}d</span>
             <label className="utility-pill">
               📅 Exam:
@@ -134,20 +175,15 @@ export function Shell({ children }: { children: ReactNode }) {
                 }}
               />
             </label>
-            <Link href="/history" className="utility-pill">
-              🏆 Mastered: {Object.keys(ws.mastered).length} / {ws.totalWords}
+            <Link href="/vault" className="utility-pill" onClick={guard}>
+              🏆 Mastered: {Object.keys(ws.mastered).length} / {ws.isPaid ? ws.totalWords : ws.freeWords.length}
             </Link>
-            {!ws.isPaid && (
-              <button type="button" className="utility-pill" onClick={ws.openPaywall}>
-                🔓 Unlock all words
-              </button>
-            )}
-            <button type="button" className="utility-pill" onClick={() => setSettings(true)}>
-              <Settings size={13} /> Settings
+            <button type="button" className="utility-pill desktop-only" onClick={() => setSettings(true)}>
+              <Settings size={14} /> Settings
             </button>
             <button
               type="button"
-              className="utility-pill"
+              className="utility-pill desktop-only"
               aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}
               onClick={() => {
                 setDark(!dark);
@@ -156,8 +192,8 @@ export function Shell({ children }: { children: ReactNode }) {
             >
               {dark ? <Sun size={14} /> : <Moon size={14} />}
             </button>
-            <button type="button" className="utility-pill" onClick={signOut}>
-              <LogOut size={13} /> Log out
+            <button type="button" className="utility-pill desktop-only" onClick={signOut}>
+              <LogOut size={14} /> Log out
             </button>
           </header>
 
@@ -185,19 +221,41 @@ export function Shell({ children }: { children: ReactNode }) {
 
       <nav className="mobile-nav" aria-label="Sections">
         {tabs.map((t) => (
-          <Link key={t.href} href={t.href} className={path === t.href ? 'active' : ''} aria-current={path === t.href ? 'page' : undefined}>
+          <Link key={t.href} href={t.href} onClick={guard} className={path === t.href ? 'active' : ''} aria-current={path === t.href ? 'page' : undefined}>
             <span aria-hidden>{t.suit}</span>
-            <small>{t.label}</small>
+            <small>{t.short}</small>
           </Link>
         ))}
       </nav>
 
-      {settings && <SettingsDialog onClose={() => setSettings(false)} />}
+      {settings && (
+        <SettingsDialog
+          onClose={() => setSettings(false)}
+          dark={dark}
+          toggleDark={() => {
+            setDark(!dark);
+            setDarkState(!dark);
+          }}
+          signOut={signOut}
+        />
+      )}
     </>
   );
 }
 
-function SettingsDialog({ onClose }: { onClose: () => void }) {
+function SettingsDialog({
+  onClose,
+  dark,
+  toggleDark,
+  signOut,
+}: {
+  onClose: () => void;
+  dark: boolean;
+  toggleDark: () => void;
+  signOut: () => Promise<void>;
+}) {
+  const ws = useWs();
+  const google = ws.user.provider === 'google';
   const [accent, setAccentState] = useState<Accent>(() => getAccent());
   const [scale, setScaleState] = useState(() => getScale());
   const [current, setCurrent] = useState('');
@@ -227,7 +285,19 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Modal open onClose={onClose} title="Settings">
+    <Modal open onClose={onClose} title="Account and settings">
+      <div className="text-sm">
+        <p className="truncate font-semibold">{ws.user.email}</p>
+        <p className="text-muted-foreground">
+          {ws.isOwner ? 'Owner' : ws.isAdmin ? 'Admin' : ws.isPaid ? `Pass active until ${longDate(ws.profile.accessExpiresAt)}` : 'Free account'}
+        </p>
+      </div>
+      <div className="flex items-center gap-3 text-sm">
+        <span className="w-16 font-semibold">Theme</span>
+        <button type="button" className="btn btn-outline btn-sm" onClick={toggleDark}>
+          {dark ? <Sun size={14} /> : <Moon size={14} />} {dark ? 'Light mode' : 'Dark mode'}
+        </button>
+      </div>
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <span className="w-16 font-semibold">Accent</span>
         {ACCENTS.map((a) => (
@@ -255,15 +325,21 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
           <Plus size={12} />
         </button>
       </div>
-      <form onSubmit={changePassword} className="flex flex-col gap-2 border-t pt-4">
-        <h3 className="text-sm font-semibold">Change password</h3>
-        <p className="text-xs text-muted-foreground">Signed in with Google? You don’t have a password here to change.</p>
-        <input className="field" type="password" autoComplete="current-password" placeholder="Current password" aria-label="Current password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
-        <input className="field" type="password" autoComplete="new-password" placeholder="New password (6+ characters)" aria-label="New password" value={next} onChange={(e) => setNext(e.target.value)} required />
-        <button className="btn btn-primary self-start" disabled={busy}>
-          {busy ? 'Saving…' : 'Change password'}
-        </button>
-      </form>
+      {google ? (
+        <p className="border-t pt-4 text-sm text-muted-foreground">You sign in with Google, so there is no password to change here.</p>
+      ) : (
+        <form onSubmit={changePassword} className="flex flex-col gap-2 border-t pt-4">
+          <h3 className="text-sm font-semibold">Change password</h3>
+          <PasswordField autoComplete="current-password" placeholder="Current password" aria-label="Current password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
+          <PasswordField autoComplete="new-password" placeholder="New password (6+ characters)" aria-label="New password" value={next} onChange={(e) => setNext(e.target.value)} required />
+          <button className="btn btn-primary self-start" disabled={busy}>
+            {busy ? 'Saving…' : 'Change password'}
+          </button>
+        </form>
+      )}
+      <button type="button" className="btn btn-outline self-start" onClick={() => void signOut()}>
+        <LogOut size={14} /> Log out
+      </button>
     </Modal>
   );
 }

@@ -100,7 +100,7 @@ export const FORMATS: { id: QuizFormat | 'mixed'; label: string }[] = [
   { id: 'synonym', label: 'Closest Synonym' },
   { id: 'antonym', label: 'Opposite / Antonym' },
   { id: 'bangla', label: 'Bangla to English' },
-  { id: 'mixed', label: 'Mixed Exam Hand' },
+  { id: 'mixed', label: 'Mixed' },
 ];
 
 export type Question = {

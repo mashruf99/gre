@@ -14,6 +14,7 @@ import {
   type History,
 } from '../../../utils/study';
 import { DEFAULT_WALLET_NUMBER, PLANS, WALLETS, planFor } from '../../../utils/pricing';
+import { paymentSubmitted } from '../../../utils/notify';
 import {
   BONUS_SCORE,
   GRACE_MS,
@@ -26,6 +27,8 @@ import {
 
 const USER = 'plugin::users-permissions.user';
 const PHONE_REGEX = /^01[3-9]\d{8}$/;
+/** Rocket account numbers are the mobile number plus one check digit. */
+const ROCKET_REGEX = /^01[3-9]\d{8}\d?$/;
 
 export async function walletNumber(): Promise<string> {
   const store = strapi.store({ type: 'plugin', name: 'study', key: 'settings' });
@@ -73,17 +76,34 @@ export default {
     }
 
     const words = await getWords();
-    const pending = await strapi.db.query('api::payment.payment').count({
-      where: { user: user.id, approval_status: 'pending' },
+    const last = await strapi.db.query('api::payment.payment').findOne({
+      where: { user: user.id },
+      orderBy: { id: 'desc' },
     });
 
     ctx.body = {
-      user: { id: user.id, email: user.email, username: user.username },
+      user: { id: user.id, email: user.email, username: user.username, provider: user.provider },
       profile: profileOf(user),
       isPaid: hasPass(user),
       isAdmin: isAdmin(user),
       isOwner: isOwner(user),
-      pendingPayment: pending > 0,
+      pendingPayment: last?.approval_status === 'pending',
+      /** The student's latest payment, so the workspace can show its status. */
+      lastPayment: last
+        ? {
+            status: last.approval_status,
+            amount: last.amount,
+            totalMonths: last.totalMonths,
+            wallet: last.paymentMethod,
+            transactionId: last.transactionId,
+            submittedAt: last.submittedAt ?? last.createdAt,
+            reviewedAt: last.reviewedAt ?? null,
+            rejectionReason: last.rejectionReason ?? null,
+            periodEnd: last.periodEnd ?? null,
+          }
+        : null,
+      /** Shown beside the payment form, e.g. "WhatsApp 01XXXXXXXXX". */
+      support: process.env.SUPPORT_CONTACT || null,
       totalWords: words.all.length,
       plans: PLANS,
       wallets: WALLETS,
@@ -117,6 +137,27 @@ export default {
       await strapi.db.query(USER).update({ where: { id: user.id }, data: result.data });
     }
     ctx.body = { ok: true };
+  },
+
+  /**
+   * PUT /study/favorites  { word, favorite }
+   *
+   * Starring a word saves at once (not through the progress buffer): a
+   * merge-based sync could never take a star away again.
+   */
+  async favorite(ctx: any) {
+    const user = await freshUser(ctx.state.user.id);
+    const word = String(ctx.request.body?.word ?? '').trim();
+    const on = ctx.request.body?.favorite !== false;
+    const { all } = await getWords();
+    if (!all.some((w) => w.word === word)) return ctx.badRequest('Unknown word.');
+    const current: Record<string, string> = { ...(profileOf(user).favoriteWords as Record<string, string>) };
+    if (on) {
+      if (Object.keys(current).length >= 5000) return ctx.badRequest('You have starred the maximum number of words.');
+      current[word] = todayKey();
+    } else delete current[word];
+    await strapi.db.query(USER).update({ where: { id: user.id }, data: { favoriteWords: current } });
+    ctx.body = { ok: true, favoriteWords: current };
   },
 
   /** POST /study/quiz/start — reserves the words and starts the clock. */
@@ -249,7 +290,13 @@ export default {
 
     if (!plan) return ctx.badRequest('Choose a package.');
     if (!(WALLETS as readonly string[]).includes(method)) return ctx.badRequest('Choose a wallet.');
-    if (!PHONE_REGEX.test(sender)) return ctx.badRequest('Enter the 11-digit number you sent from (e.g. 01712345678).');
+    if (!(method === 'rocket' ? ROCKET_REGEX : PHONE_REGEX).test(sender)) {
+      return ctx.badRequest(
+        method === 'rocket'
+          ? 'Enter the Rocket number you sent from (11 or 12 digits, starting with 01).'
+          : 'Enter the 11-digit number you sent from (e.g. 01712345678).'
+      );
+    }
     if (!/^[A-Z0-9]{6,30}$/.test(trx)) return ctx.badRequest('Enter the transaction ID from your wallet receipt.');
 
     const pending = await strapi.db.query('api::payment.payment').count({
@@ -287,6 +334,7 @@ export default {
       return ctx.internalServerError('Could not save your payment. Please try again.');
     }
 
+    void paymentSubmitted({ email: user.email, amount: plan.bdt, wallet: method, transactionId: trx, totalMonths: plan.months + bonusMonths });
     ctx.body = { ok: true, totalMonths: plan.months + bonusMonths };
   },
 };

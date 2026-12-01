@@ -25,6 +25,11 @@ function ForgotForm() {
 
       // Strapi returns { ok: true } even for unknown emails (security).
       // Only show a real error on network/server failures.
+      if (res.status === 429) {
+        setError('Too many requests. Please wait a few minutes and try again.');
+        setLoading(false);
+        return;
+      }
       if (!res.ok && res.status >= 500) {
         setError('Something went wrong. Please try again.');
         setLoading(false);

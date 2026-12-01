@@ -1,5 +1,5 @@
-/** Cards a free account can study in the deck. */
-export const OPEN_CARDS = 10;
+/** Cards a free account can study in the deck: all of the free test's cards, so the test only asks about words the student has seen. */
+export const OPEN_CARDS = 20;
 /** Words in the free timed assessment. */
 export const TRIAL_SIZE = 20;
 /** Length of the free timed assessment. */

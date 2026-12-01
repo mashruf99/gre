@@ -15,6 +15,18 @@ import {
   type WordStatus,
 } from '@/lib/words';
 
+export type LastPayment = {
+  status: 'pending' | 'approved' | 'rejected';
+  amount: number;
+  totalMonths: number;
+  wallet: string;
+  transactionId: string;
+  submittedAt: string;
+  reviewedAt: string | null;
+  rejectionReason: string | null;
+  periodEnd: string | null;
+};
+
 export type Plan = { months: number; bdt: number; label: string; best?: boolean };
 
 export type Profile = {
@@ -28,10 +40,12 @@ export type Profile = {
   trialQuizScore: number | null;
   earnedBonusMonth: boolean;
   accessExpiresAt: string | null;
+  /** Starred words (word → day starred). Saved on the server straight away. */
+  favoriteWords: Record<string, string>;
 };
 
 type StudyState = {
-  user: { id: number; email: string; username: string };
+  user: { id: number; email: string; username: string; provider?: string };
   profile: Profile;
   isPaid: boolean;
   /** Any staff account (Admin or Owner). */
@@ -39,6 +53,8 @@ type StudyState = {
   /** Owner only: words, wallet number, passes by hand, sales. */
   isOwner: boolean;
   pendingPayment: boolean;
+  lastPayment: LastPayment | null;
+  support: string | null;
   totalWords: number;
   plans: Plan[];
   wallets: string[];
@@ -76,6 +92,8 @@ type Ctx = StudyState & {
   trialHand: Word[];
   dirty: boolean;
   mark: (word: string, status: WordStatus) => void;
+  /** "I don't know": counts as a card studied today but leaves the word Unseen. */
+  skip: () => void;
   saveLastCard: (id: number) => void;
   setExamDate: (d: string) => void;
   setTarget: (n: number | null) => void;
@@ -85,6 +103,8 @@ type Ctx = StudyState & {
   sync: () => Promise<void>;
   /** Call on a 401: keeps the local buffer and sends the student to sign in. */
   sessionEnded: () => void;
+  favorites: Record<string, string>;
+  toggleFavorite: (word: string) => Promise<void>;
   reload: () => Promise<void>;
   quizActive: boolean;
   setQuizActive: (v: boolean) => void;
@@ -350,7 +370,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       />
     );
   }
-  if (!state || !profile || !words) return <FullMessage text="Shuffling your deck…" />;
+  if (!state || !profile || !words) return <FullMessage text="Loading your words…" />;
 
   const value: Ctx = {
     ...state,
@@ -371,6 +391,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         wordHistory: { ...p.wordHistory, [word]: { status, updatedDate: key } },
         dailyLog: { ...p.dailyLog, [key]: (p.dailyLog[key] ?? 0) + 1 },
       });
+    },
+    skip: () => {
+      const p = ref.current;
+      if (!p) return;
+      const key = todayKey();
+      patch({ dailyLog: { ...p.dailyLog, [key]: (p.dailyLog[key] ?? 0) + 1 } });
     },
     saveLastCard: (id) => {
       if (ref.current?.lastMasterId !== id) patch({ lastMasterId: id });
@@ -397,6 +423,36 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       persist(p, false);
     },
     sessionEnded,
+    favorites: profile.favoriteWords ?? {},
+    toggleFavorite: async (word) => {
+      const p = ref.current;
+      if (!p) return;
+      const before = p.favoriteWords ?? {};
+      const on = !before[word];
+      // Show the star at once; undo it if the server says no.
+      const next = { ...before };
+      if (on) next[word] = todayKey();
+      else delete next[word];
+      ref.current = { ...p, favoriteWords: next };
+      setProfile(ref.current);
+      try {
+        const r = await apiJson<{ favoriteWords: Record<string, string> }>('/study/favorites', {
+          method: 'PUT',
+          body: JSON.stringify({ word, favorite: on }),
+        });
+        if (ref.current) {
+          ref.current = { ...ref.current, favoriteWords: r.favoriteWords };
+          setProfile(ref.current);
+        }
+      } catch (err) {
+        if (ref.current) {
+          ref.current = { ...ref.current, favoriteWords: before };
+          setProfile(ref.current);
+        }
+        if ((err as { status?: number }).status === 401) sessionEnded();
+        else toast.error('Could not save your favourite. Please try again.');
+      }
+    },
     sync: () => sync(),
     reload: load,
     quizActive,

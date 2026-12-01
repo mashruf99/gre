@@ -288,6 +288,7 @@ export function profileOf(user: any) {
     studySeconds: user.studySeconds ?? 0,
     trialQuizScore: user.trialQuizScore ?? null,
     earnedBonusMonth: !!user.earnedBonusMonth,
+    favoriteWords: plainObject(user.favoriteWords) ? user.favoriteWords : {},
     accessExpiresAt: user.accessExpiresAt ?? null,
   };
 }

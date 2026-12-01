@@ -49,105 +49,105 @@ Paths: `BE` = `gre_backend/src`, `FE` = `gre_frontend/src`.
   - Send only what changed since the last sync. (`Workspace.tsx:205`)
 - [x] **"Deal next" can open the next card showing its definition** (an uncleared 750ms timer). (`StudyDeck.tsx:94`)
 
-## Phase 2: student experience
+## Phase 2: student experience (done 2026-12-01)
 
 **Payment flow**
 
-- [ ] **Show the payment status everywhere.**
+- [x] **Show the payment status everywhere.**
   - Show pending, approved (with the pass end date) and rejected (with the reason) in the Shell and paywall.
   - The backend returns the last payments in `/study/state`.
   - Send an email on approve or reject, and alert the admin on each new payment.
-- [ ] **Write clear payment steps.**
+- [x] **Write clear payment steps.**
   - Open the app → Send Money → number → exact amount → TrxID from the SMS.
   - Add copy buttons, the expected approval time and the support contact. Use 14px text, not 10px. (`PaywallModal.tsx:386`)
-- [ ] **Fix the sender number input.**
+- [x] **Fix the sender number input.**
   - Accept Bangla digits (০-৯).
   - Check Rocket's 12-digit numbers.
   - Use `type="tel"`.
-- [ ] **Improve the TrxID input.** Uppercase it, add a hint on where to find it, and show a friendly duplicate error.
+- [x] **Improve the TrxID input.** Uppercase it, add a hint on where to find it, and show a friendly duplicate error.
 
 **Onboarding and free tier**
 
-- [ ] **Add first-run onboarding for free users.** A 3-step card: study the free cards → take the 5-minute test (15/20 earns +1 month) → buy a pass.
-- [ ] **The assessment tests words the student never saw** (10 of the 20). Open all 20, or say so (see decision 4).
-- [ ] **Fix the free-user dead ends.**
+- [x] **Add first-run onboarding for free users.** A 3-step card: study the free cards → take the 5-minute test (15/20 earns +1 month) → buy a pass.
+- [x] **The assessment tests words the student never saw** (10 of the 20). All 20 free cards are now open for study (decision 4, recommended option; `OPEN_CARDS` in `study-rules.ts`).
+- [x] **Fix the free-user dead ends.**
   - The "Take the bonus assessment" button opens the paywall instead of the quiz.
   - The paywall pops up at the end of any filtered pile.
   - Metrics count all words instead of the free cards.
   - "Quiz this pile" sends the `unlearned` pile as `all`.
-- [ ] **Quiz page for free users.**
+- [x] **Quiz page for free users.**
   - Title it "Free assessment".
   - Say it can be retaken.
   - Show the best score.
 
 **Quiz safety**
 
-- [ ] **Warn before leaving a running quiz.** Disable navigation, and show a confirm and a `beforeunload` warning.
-- [ ] **A double-tap answers the next question.** Lock input for about 300ms after a choice.
-- [ ] **Show the student's own answer next to the correct one in results.**
+- [x] **Warn before leaving a running quiz.** Disable navigation, and show a confirm and a `beforeunload` warning.
+- [x] **A double-tap answers the next question.** Lock input for about 300ms after a choice.
+- [x] **Show the student's own answer next to the correct one in results.**
 
 **Deck behaviour**
 
-- [ ] **The deck's action rate limiter freezes input silently.** Show a toast, or remove the limiter.
-- [ ] **Swipe is too sensitive.** Require mostly horizontal movement and disable it on the honesty-check face.
+- [x] **The deck's action rate limiter freezes input silently.** Show a toast, or remove the limiter.
+- [x] **Swipe is too sensitive.** Require mostly horizontal movement and disable it on the honesty-check face.
 
 **Mobile**
 
-- [ ] **The card is below the fold.** Collapse metrics and filters into a sheet, and shrink Jiji.
-- [ ] **Log out and settings are hidden in a scrolling pill row.** Move them to a menu.
-- [ ] **Tap targets are too small.** Make them at least 44px: alphabet buttons, `.btn-sm`, pills, accent dots and quiz letters.
-- [ ] **Text is too small.** Use at least 12px, and 14px for Bangla.
-- [ ] **Fix iPhone safe areas and shorten the mobile nav labels.**
+- [x] **The card is below the fold.** Collapse metrics and filters into a sheet, and shrink Jiji.
+- [x] **Log out and settings are hidden in a scrolling pill row.** Move them to a menu.
+- [x] **Tap targets are too small.** Make them at least 44px: alphabet buttons, `.btn-sm`, pills, accent dots and quiz letters.
+- [x] **Text is too small.** Use at least 12px, and 14px for Bangla.
+- [x] **Fix iPhone safe areas and shorten the mobile nav labels.**
 
 **Accessibility**
 
-- [ ] **Light mode contrast.** Darken the success, gold and emerald colours. Test light mode end to end.
-- [ ] **Dark mode contrast.** Small text in `text-primary` is too dim on the dark background.
-- [ ] **Focus is lost on card flip and quiz answer.** Also announce "Question 5 of 20" and the timer warnings.
-- [ ] **Jiji's live region announces chatter.** Have it announce the card instead.
-- [ ] **Mark Bangla text with `lang="bn"`.**
+- [x] **Light mode contrast.** Darken the success, gold and emerald colours. Test light mode end to end.
+- [x] **Dark mode contrast.** Small text in `text-primary` is too dim on the dark background.
+- [x] **Focus is lost on card flip and quiz answer.** Also announce "Question 5 of 20" and the timer warnings.
+- [x] **Jiji's live region announces chatter.** Have it announce the card instead.
+- [x] **Mark Bangla text with `lang="bn"`.**
 
 **Account and copy**
 
-- [ ] **Add a show/hide toggle to password fields.**
-- [ ] **Signup "Name" is really a unique username.** Relabel it, or generate the username on the server.
-- [ ] **Hide the password change for Google accounts.** It currently returns 500 on the backend.
-- [ ] **Plainer copy.** Fewer card-game terms ("hand", "deal", "talon") and less uppercase mono text.
-- [ ] **Empty states.**
+- [x] **Add a show/hide toggle to password fields.**
+- [x] **Signup "Name" is really a unique username.** Relabel it, or generate the username on the server.
+- [x] **Hide the password change for Google accounts.** It currently returns 500 on the backend.
+- [x] **Plainer copy.** Fewer card-game terms ("hand", "deal", "talon") and less uppercase mono text.
+- [x] **Empty states.**
   - History: add a link to the deck.
   - Word Database: add a "+N more words" teaser for free users.
   - "Deal #": give feedback when the card isn't found.
 
-## Phase 3: admin tools
+## Phase 3: admin tools (done 2026-12-01, except per-wallet numbers and editable prices)
 
 **Word import**
 
-- [ ] **Large imports overwrite earlier cards.** Batch 2 numbers words from 1 again. Require a `masterId` or add an offset. (`BE admin.ts:40`)
-- [ ] **"Mark free" is on by default** and reassigns the free cards on every import. Turn it off by default.
-- [ ] **Add a dry-run preview before import, CSV support, and the full error list.**
+- [x] **Large imports overwrite earlier cards.** Batch 2 numbers words from 1 again. Require a `masterId` or add an offset. (`BE admin.ts:40`)
+- [x] **"Mark free" is on by default** and reassigns the free cards on every import. Turn it off by default.
+- [x] **Add a dry-run preview before import, CSV support, and the full error list.**
 
 **Word manager**
 
-- [ ] **Add a word table.** Searchable, with edit and delete (the backend delete route already exists).
+- [x] **Add a word table.** Searchable, with edit and delete (the backend delete route already exists).
 
 **Payments**
 
-- [ ] **Search** by TrxID, sender or email.
-- [ ] **Paginate** the list.
-- [ ] **Show the time** as well as the date.
-- [ ] **Flag duplicates and amount mismatches.**
-- [ ] **Confirm actions in an in-app modal,** replacing `prompt`/`confirm`.
+- [x] **Search** by TrxID, sender or email.
+- [x] **Paginate** the list.
+- [x] **Show the time** as well as the date.
+- [x] **Flag duplicates and amount mismatches.**
+- [x] **Confirm actions in an in-app modal,** replacing `prompt`/`confirm`.
 
 **Users**
 
-- [ ] **Paginate and search,** and stop loading every user's full history.
-- [ ] **Confirm "+1 month".**
-- [ ] **Block/unblock users.**
-- [ ] **Record an audit log** of admin actions.
+- [x] **Paginate and search,** and stop loading every user's full history.
+- [x] **Confirm "+1 month".**
+- [x] **Block/unblock users.**
+- [x] **Record an audit log** of admin actions.
 
 **Settings**
 
-- [ ] **Validate the wallet number** (11 digits) and confirm before saving.
+- [x] **Validate the wallet number** (11 digits) and confirm before saving.
 - [ ] **Per-wallet numbers and editable prices,** depending on decisions 2 and 5.
 
 ## Phase 4: content and brand

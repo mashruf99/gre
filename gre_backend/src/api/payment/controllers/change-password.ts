@@ -65,11 +65,24 @@ export default {
       .query('plugin::users-permissions.user')
       .findOne({
         where: { id: userId },
-        select: ['id', 'password'],
+        select: ['id', 'password', 'provider'],
       });
 
     if (!fullUser) {
       throw new ApplicationError('User not found');
+    }
+
+    // A Google account has no password to check (validating against null
+    // used to answer 500).
+    if (!fullUser.password) {
+      ctx.status = 400;
+      ctx.body = {
+        error:
+          fullUser.provider === 'google'
+            ? 'You sign in with Google, so there is no password to change.'
+            : 'This account has no password yet. Use "Forgot password" to set one.',
+      };
+      return;
     }
 
     // ─── Verify current password ───

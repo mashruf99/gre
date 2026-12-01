@@ -29,19 +29,13 @@ export function speak(text: string) {
 }
 
 /**
- * Stops a held arrow key or a frantic swipe from dealing cards faster than
- * anyone can read them: 20 actions in 5 seconds pauses input for 10.
+ * Stops a held arrow key or a double swipe from skipping cards: one card per
+ * 200ms. It used to freeze input for 10 seconds after 20 quick actions, which
+ * looked like the app had broken.
  */
-const stamps: number[] = [];
-let blockedUntil = 0;
+let lastAction = 0;
 export function recordAction(now = Date.now()) {
-  if (now < blockedUntil) return false;
-  while (stamps.length && now - stamps[0]! >= 5000) stamps.shift();
-  stamps.push(now);
-  if (stamps.length >= 20) {
-    blockedUntil = now + 10000;
-    stamps.length = 0;
-    return false;
-  }
+  if (now - lastAction < 200) return false;
+  lastAction = now;
   return true;
 }

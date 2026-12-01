@@ -1,5 +1,7 @@
 import { errors } from '@strapi/utils';
 import { panelReviewer } from '../../../../panel-roles';
+import { paymentRejected } from '../../../../utils/notify';
+import { audit } from '../../../../utils/audit';
 
 const { ApplicationError } = errors;
 
@@ -49,6 +51,7 @@ export default {
       // Runs the real approval (claims the row, extends the pass). The status
       // and period are written there, so they are left out of this update.
       await strapi.service('api::payment.approval').approvePayment(strapi, current.documentId, null, reviewer);
+      await audit(reviewer, 'payment.approve', current.transactionId, { amount: current.amount });
       delete data.approval_status;
       delete data.periodStart;
       delete data.periodEnd;
@@ -61,9 +64,19 @@ export default {
       data.rejectionReason = reason;
       data.reviewedBy = reviewer;
       data.reviewedAt = new Date().toISOString();
+      event.state = { ...(event.state ?? {}), rejectedId: current.id };
+      await audit(reviewer, 'payment.reject', current.transactionId, { reason });
       return;
     }
 
     throw new ApplicationError('A decided payment cannot go back to pending.');
+  },
+
+  /** Tells the student once a panel rejection is saved. */
+  async afterUpdate(event: any) {
+    const id = event.state?.rejectedId;
+    if (!id) return;
+    const p = await strapi.db.query('api::payment.payment').findOne({ where: { id }, populate: { user: { select: ['email'] } } });
+    if (p?.user?.email) void paymentRejected(p.user.email, p.rejectionReason ?? '', p.transactionId);
   },
 };
