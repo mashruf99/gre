@@ -12,6 +12,7 @@ type AdminUser = {
   username: string;
   createdAt: string;
   role: string | null;
+  roleType: string | null;
   accessExpiresAt: string | null;
   provider: string;
   mastered: number;
@@ -33,21 +34,27 @@ type AdminPayment = {
   transactionId: string;
   status: 'pending' | 'approved' | 'rejected';
   rejectionReason: string | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
   createdAt: string;
 };
 
+/** The Admin role sees payments and users; the Owner sees every tab. */
 const TABS = [
-  ['users', 'Users'],
-  ['payments', 'Payment approvals'],
-  ['words', 'Word manager'],
-  ['sales', 'Analytics & sales'],
+  ['payments', 'Payments', false],
+  ['users', 'Users', false],
+  ['words', 'Word manager', true],
+  ['sales', 'Analytics & sales', true],
 ] as const;
 type Tab = (typeof TABS)[number][0];
+
+const isStaff = (u: AdminUser) => u.roleType === 'admin' || u.roleType === 'owner';
 
 /** The local calendar day (YYYY-MM-DD); slicing the ISO string would give the UTC day. */
 const date = (s: string | null) => (s ? new Date(s).toLocaleDateString('en-CA') : '—');
 const monthOf = (s: string) => date(s).slice(0, 7);
-const active = (u: AdminUser) => u.role === 'Admin' || (!!u.accessExpiresAt && new Date(u.accessExpiresAt) > new Date());
+const time = (s: string | null) => (s ? new Date(s).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+const active = (u: AdminUser) => isStaff(u) || (!!u.accessExpiresAt && new Date(u.accessExpiresAt) > new Date());
 
 function useAdminData() {
   const [users, setUsers] = useState<AdminUser[] | null>(null);
@@ -87,14 +94,14 @@ export function AdminPanel() {
           <h1>
             Admin Table <span className="text-primary">⚙</span>
           </h1>
-          <p>Your users, words and winning hands.</p>
+          <p>{ws.isOwner ? 'Owner: users, payments, words and sales.' : 'Admin: approve payments, payment history and student accounts.'}</p>
         </div>
         <button type="button" className="btn btn-outline btn-sm" onClick={() => void Promise.all([data.refresh(), ws.reload()])}>
           Refresh
         </button>
       </div>
       <div className="tabs no-scrollbar" role="tablist">
-        {TABS.map(([id, label]) => (
+        {TABS.filter(([, , ownerOnly]) => ws.isOwner || !ownerOnly).map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} className={`tab ${tab === id ? 'active' : ''}`} onClick={() => setTab(id)}>
             {label}
             {id === 'payments' && pending > 0 && <span className="ml-1 rounded bg-primary px-1.5 text-[10px] text-primary-foreground">{pending}</span>}
@@ -103,8 +110,8 @@ export function AdminPanel() {
       </div>
       {tab === 'users' && <Users users={data.users} refresh={data.refresh} />}
       {tab === 'payments' && <Payments payments={data.payments} refresh={data.refresh} />}
-      {tab === 'words' && <Words />}
-      {tab === 'sales' && <Sales users={data.users ?? []} payments={data.payments ?? []} />}
+      {tab === 'words' && ws.isOwner && <Words />}
+      {tab === 'sales' && ws.isOwner && <Sales users={data.users ?? []} payments={data.payments ?? []} />}
     </div>
   );
 }
@@ -113,6 +120,23 @@ function Users({ users, refresh }: { users: AdminUser[] | null; refresh: () => P
   const ws = useWs();
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const remove = async (u: AdminUser) => {
+    if (!confirm(`Delete ${u.email}? Their study record is erased and they are signed out. Their payments stay in the history. This cannot be undone.`)) return;
+    setBusy(true);
+    try {
+      await apiJson(`/study/admin/users/${u.id}`, { method: 'DELETE' });
+      toast.success(`Deleted ${u.email}`);
+      await refresh();
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  // Owners cannot be deleted here; Admins only by the Owner; nobody deletes themselves.
+  const canDelete = (u: AdminUser) =>
+    u.id !== ws.user.id && u.roleType !== 'owner' && (ws.isOwner || !isStaff(u));
 
   const act = async (u: AdminUser, kind: 'extend' | 'revoke' | 'sign-out') => {
     if (kind === 'revoke' && !confirm(`End ${u.email}'s pass now?`)) return;
@@ -146,12 +170,12 @@ function Users({ users, refresh }: { users: AdminUser[] | null; refresh: () => P
               <tr key={u.id}>
                 <td>
                   {u.email}
-                  {u.role === 'Admin' && <span className="ml-2 font-mono text-[10px] text-primary">ADMIN</span>}
+                  {isStaff(u) && <span className="ml-2 font-mono text-[10px] text-primary">{u.roleType?.toUpperCase()}</span>}
                   <span className="block text-[11px] text-muted-foreground">{u.provider === 'google' ? 'Google' : 'Password'}</span>
                 </td>
                 <td>
                   <span className={active(u) ? 'text-success' : 'text-muted-foreground'}>{active(u) ? 'Active' : u.accessExpiresAt ? 'Expired' : 'Free'}</span>
-                  <span className="block text-[11px] text-muted-foreground">{u.role === 'Admin' ? 'unlimited' : date(u.accessExpiresAt)}</span>
+                  <span className="block text-[11px] text-muted-foreground">{isStaff(u) ? 'unlimited' : date(u.accessExpiresAt)}</span>
                 </td>
                 <td>
                   {u.trialQuizScore === null ? '—' : `${u.trialQuizScore}/${ws.rules.trialSize}`}
@@ -163,17 +187,26 @@ function Users({ users, refresh }: { users: AdminUser[] | null; refresh: () => P
                 <td>{date(u.createdAt)}</td>
                 <td>
                   <div className="flex gap-1">
-                    <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => act(u, 'extend')}>
-                      +1 month
-                    </button>
-                    {u.role !== 'Admin' && active(u) && (
-                      <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => act(u, 'revoke')}>
-                        End pass
+                    {ws.isOwner && (
+                      <>
+                        <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => act(u, 'extend')}>
+                          +1 month
+                        </button>
+                        {!isStaff(u) && active(u) && (
+                          <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => act(u, 'revoke')}>
+                            End pass
+                          </button>
+                        )}
+                        <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => act(u, 'sign-out')} title="Ends every session — the account signs in again on up to 2 devices">
+                          Sign out all
+                        </button>
+                      </>
+                    )}
+                    {canDelete(u) && (
+                      <button type="button" className="btn btn-outline btn-sm text-destructive" disabled={busy} onClick={() => remove(u)}>
+                        Delete
                       </button>
                     )}
-                    <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => act(u, 'sign-out')} title="Ends every session — the account signs in again on up to 2 devices">
-                      Sign out all
-                    </button>
                   </div>
                 </td>
               </tr>
@@ -196,7 +229,7 @@ function Payments({ payments, refresh }: { payments: AdminPayment[] | null; refr
   const act = async (p: AdminPayment, approve: boolean) => {
     let reason = '';
     if (!approve) {
-      const r = prompt('Reason for rejecting (shown to nobody yet, kept for your records):', 'Transaction not found');
+      const r = prompt('Reason for rejecting (kept in the payment history):', 'Transaction not found');
       if (r === null) return;
       reason = r;
     }
@@ -225,13 +258,15 @@ function Payments({ payments, refresh }: { payments: AdminPayment[] | null; refr
   const list = (payments ?? []).filter((p) => filter === 'all' || p.status === filter);
   return (
     <div className="pt-3">
-      <div className="flex flex-wrap items-center gap-2 py-3">
-        <span className="text-xs font-semibold">Wallet number students send to</span>
-        <input className="field w-44" aria-label="Wallet number" inputMode="numeric" maxLength={11} value={number} onChange={(e) => setNumber(e.target.value.replace(/\D/g, ''))} />
-        <button type="button" className="btn btn-primary btn-sm" onClick={saveNumber}>
-          Save
-        </button>
-      </div>
+      {ws.isOwner && (
+        <div className="flex flex-wrap items-center gap-2 py-3">
+          <span className="text-xs font-semibold">Wallet number students send to</span>
+          <input className="field w-44" aria-label="Wallet number" inputMode="numeric" maxLength={11} value={number} onChange={(e) => setNumber(e.target.value.replace(/\D/g, ''))} />
+          <button type="button" className="btn btn-primary btn-sm" onClick={saveNumber}>
+            Save
+          </button>
+        </div>
+      )}
       <div className="my-3 flex gap-2">
         {(['pending', 'approved', 'rejected', 'all'] as const).map((s) => (
           <button key={s} type="button" aria-pressed={filter === s} className={`btn btn-outline btn-sm capitalize ${filter === s ? 'is-on' : ''}`} onClick={() => setFilter(s)}>
@@ -243,7 +278,7 @@ function Payments({ payments, refresh }: { payments: AdminPayment[] | null; refr
         <table className="admin-table">
           <thead>
             <tr>
-              {['Email', 'Package', 'Bonus', 'Total', 'Wallet', 'Sender', 'TrxID', 'Date', 'Status / actions'].map((h) => (
+              {['Email', 'Package', 'Bonus', 'Total', 'Wallet', 'Sender', 'TrxID', 'Submitted', 'Status / actions'].map((h) => (
                 <th key={h}>{h}</th>
               ))}
             </tr>
@@ -260,7 +295,7 @@ function Payments({ payments, refresh }: { payments: AdminPayment[] | null; refr
                 <td className="capitalize">{p.wallet}</td>
                 <td className="font-mono">{p.senderNumber}</td>
                 <td className="font-mono">{p.transactionId}</td>
-                <td>{date(p.createdAt)}</td>
+                <td>{time(p.createdAt)}</td>
                 <td>
                   {p.status === 'pending' ? (
                     <div className="flex gap-1">
@@ -272,9 +307,15 @@ function Payments({ payments, refresh }: { payments: AdminPayment[] | null; refr
                       </button>
                     </div>
                   ) : (
-                    <span className={p.status === 'approved' ? 'text-success' : 'text-destructive'} title={p.rejectionReason ?? undefined}>
-                      {p.status}
-                    </span>
+                    <div>
+                      <span className={`capitalize ${p.status === 'approved' ? 'text-success' : 'text-destructive'}`}>{p.status}</span>
+                      {p.rejectionReason && <span className="block text-[11px] text-muted-foreground">“{p.rejectionReason}”</span>}
+                      {p.reviewedBy && (
+                        <span className="block text-[11px] text-muted-foreground">
+                          by {p.reviewedBy} · {time(p.reviewedAt)}
+                        </span>
+                      )}
+                    </div>
                   )}
                 </td>
               </tr>

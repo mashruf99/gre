@@ -13,7 +13,10 @@ export async function GET(request: NextRequest) {
   });
 
   if (!result.ok) {
-    return NextResponse.json({ user: null }, { status: 200 });
+    const res = NextResponse.json({ user: null }, { status: 200 });
+    // A dead session: drop the cookie so the next page does not try it again.
+    if (result.status === 401) res.cookies.delete('jwt');
+    return res;
   }
 
   return NextResponse.json(result.body);

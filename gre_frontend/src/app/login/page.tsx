@@ -20,7 +20,11 @@ function LoginForm() {
   const { refetch } = useAuth();
 
   // Google sign-in fails mid-redirect, so it reports back as ?error= here.
-  const redirectError = authErrorMessage(useSearchParams().get('error'));
+  const params = useSearchParams();
+  const redirectError = authErrorMessage(params.get('error'));
+  // Back to where an expired session left off; only same-site paths.
+  const nextParam = params.get('next') ?? '';
+  const next = /^\/(?!\/)[\w\-/?=&%.]*$/.test(nextParam) ? nextParam : '/study';
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,7 +46,7 @@ function LoginForm() {
         return;
       }
       await refetch();
-      router.push('/study');
+      router.push(next);
     } catch {
       setError('Something went wrong. Please try again.');
       setLoading(false);

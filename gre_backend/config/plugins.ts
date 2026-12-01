@@ -47,7 +47,14 @@ const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Plugin =>
         accessTokenLifespan: 86400, // 24 hours
         maxSessionLifespan: 86400, // 24 hours
         idleSessionLifespan: 86400, // 24 hours
-        httpOnly: true,
+        /**
+         * false: the refresh token comes back in the body, which the Next.js
+         * server ignores (it keeps only the JWT, in its own cookie). With true,
+         * Strapi sets a `secure` cookie itself, and behind Railway's plain-HTTP
+         * hop Koa refuses ("Cannot send secure cookie over unencrypted
+         * connection"), so every login would answer 500 in production.
+         */
+        httpOnly: false,
       },
     },
   },

@@ -4,7 +4,16 @@ import { useRouter } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { apiFetch, apiJson } from '@/lib/api';
-import { defaultExamDate, shuffle, todayKey, type History, type Word, type WordStatus } from '@/lib/words';
+import {
+  defaultExamDate,
+  mergeDailyLog,
+  mergeHistory,
+  shuffle,
+  todayKey,
+  type History,
+  type Word,
+  type WordStatus,
+} from '@/lib/words';
 
 export type Plan = { months: number; bdt: number; label: string; best?: boolean };
 
@@ -25,7 +34,10 @@ type StudyState = {
   user: { id: number; email: string; username: string };
   profile: Profile;
   isPaid: boolean;
+  /** Any staff account (Admin or Owner). */
   isAdmin: boolean;
+  /** Owner only: words, wallet number, passes by hand, sales. */
+  isOwner: boolean;
   pendingPayment: boolean;
   totalWords: number;
   plans: Plan[];
@@ -71,6 +83,8 @@ type Ctx = StudyState & {
   progress: () => Partial<LocalFields>;
   applyQuiz: (r: QuizResult, trial: boolean) => void;
   sync: () => Promise<void>;
+  /** Call on a 401: keeps the local buffer and sends the student to sign in. */
+  sessionEnded: () => void;
   reload: () => Promise<void>;
   quizActive: boolean;
   setQuizActive: (v: boolean) => void;
@@ -89,6 +103,34 @@ export function useWs() {
 
 const SYNC_INTERVAL = 120_000;
 const bufferKey = (userId: number) => `gre_progress_${userId}`;
+
+/**
+ * What changed since `base` (the copy the server last confirmed). The server
+ * merges a sync into what it holds, so only the changed words and days need to
+ * travel: the payload stays small however long the history grows, and a stale
+ * device can no longer overwrite newer progress made elsewhere.
+ */
+function delta(p: LocalFields, base: LocalFields | null): Partial<LocalFields> {
+  if (!base) return p;
+  const wordHistory: History = {};
+  for (const [k, e] of Object.entries(p.wordHistory)) {
+    const b = base.wordHistory[k];
+    if (!b || b.status !== e.status || b.updatedDate !== e.updatedDate) wordHistory[k] = e;
+  }
+  const dailyLog: Record<string, number> = {};
+  for (const [k, n] of Object.entries(p.dailyLog)) if (base.dailyLog[k] !== n) dailyLog[k] = n;
+  return {
+    wordHistory,
+    dailyLog,
+    lastMasterId: p.lastMasterId,
+    targetExamDate: p.targetExamDate,
+    customDailyTarget: p.customDailyTarget,
+    studySeconds: p.studySeconds,
+  };
+}
+
+/** keepalive requests may carry at most 64KB. */
+const KEEPALIVE_LIMIT = 60_000;
 
 function pickLocal(p: Profile): LocalFields {
   return {
@@ -125,6 +167,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const revision = useRef(0);
   const syncing = useRef(false);
   const quizRef = useRef(false);
+  /** The server's copy of the local fields, as of the last successful sync. */
+  const baseRef = useRef<LocalFields | null>(null);
+  /** One failure toast until the next success, not one every two minutes. */
+  const warned = useRef(false);
+  const ended = useRef(false);
+  const sessionEndedRef = useRef<() => void>(() => {});
   useEffect(() => {
     quizRef.current = quizActive;
   }, [quizActive]);
@@ -135,13 +183,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         apiJson<StudyState>('/study/state'),
         apiJson<{ paid: boolean; words: Word[] }>('/study/words'),
       ]);
-      // Progress made offline (or in a sync that failed) wins over the server's
-      // copy of the same fields; mastery always comes from the server.
+      // Progress made offline (or in a sync that failed) is merged into the
+      // server's copy, word by word; mastery always comes from the server.
       let next = s.profile;
+      baseRef.current = pickLocal(s.profile);
       try {
         const cached = JSON.parse(localStorage.getItem(bufferKey(s.user.id)) ?? 'null');
         if (cached?.dirty && cached?.data) {
-          next = { ...s.profile, ...cached.data };
+          const c = cached.data as Partial<LocalFields>;
+          next = {
+            ...s.profile,
+            ...c,
+            wordHistory: mergeHistory(s.profile.wordHistory, c.wordHistory ?? {}),
+            dailyLog: mergeDailyLog(s.profile.dailyLog, c.dailyLog ?? {}),
+            studySeconds: Math.max(s.profile.studySeconds, Number(c.studySeconds ?? 0) || 0),
+          };
           dirtyRef.current = true;
           setDirty(true);
         }
@@ -155,12 +211,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setError(false);
     } catch (e) {
       if ((e as { status?: number }).status === 401) {
-        router.replace('/login');
+        sessionEndedRef.current();
         return;
       }
       setError(true);
     }
-  }, [router]);
+  }, []);
 
   useEffect(() => {
     // Data fetch on mount; state is only set after the request resolves.
@@ -194,32 +250,68 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [persist]
   );
 
+  /**
+   * The session is gone (expired, signed out elsewhere, or ended by an admin).
+   * Unsynced progress stays in this browser's buffer and is merged in after
+   * the next sign-in.
+   */
+  const sessionEnded = useCallback(() => {
+    if (ended.current) return;
+    ended.current = true;
+    toast.error('Your session has ended. Please sign in again; your progress is kept on this device.');
+    const next = encodeURIComponent(window.location.pathname + window.location.search);
+    router.replace(`/login?next=${next}`);
+  }, [router]);
+  useEffect(() => {
+    sessionEndedRef.current = sessionEnded;
+  }, [sessionEnded]);
+
   const sync = useCallback(
     async (keepalive = false) => {
       // A finishing quiz saves progress itself, in the same write as the score.
-      if (!dirtyRef.current || !ref.current || syncing.current || quizRef.current) return;
+      if (!dirtyRef.current || !ref.current || syncing.current || quizRef.current || ended.current) return;
       syncing.current = true;
       const p = ref.current;
+      const local = pickLocal(p);
       const r = revision.current;
       try {
-        const res = await apiFetch('/study/progress', {
-          method: 'PUT',
-          body: JSON.stringify(pickLocal(p)),
-          keepalive,
-        });
+        let body = delta(local, baseRef.current);
+        const send = (b: Partial<LocalFields>) => {
+          const json = JSON.stringify(b);
+          return apiFetch('/study/progress', { method: 'PUT', body: json, keepalive: keepalive && json.length < KEEPALIVE_LIMIT });
+        };
+        let res = await send(body);
+        if (res.status === 400) {
+          // A setting the server will not take (an older client's bad value)
+          // must not hold back the study record: drop the settings and retry.
+          const rest = { ...body };
+          delete rest.targetExamDate;
+          delete rest.customDailyTarget;
+          body = rest;
+          res = await send(body);
+        }
+        if (res.status === 401) {
+          sessionEnded();
+          return;
+        }
         if (!res.ok) throw new Error(String(res.status));
+        baseRef.current = local;
+        warned.current = false;
         if (r === revision.current) {
           dirtyRef.current = false;
           setDirty(false);
           persist(p, false);
         }
       } catch {
-        if (!keepalive) toast.error('Progress is saved on this device. Sync will retry.');
+        if (!keepalive && !warned.current) {
+          warned.current = true;
+          toast.error('Progress is saved on this device. Sync will retry.');
+        }
       } finally {
         syncing.current = false;
       }
     },
-    [persist]
+    [persist, sessionEnded]
   );
 
   useEffect(() => {
@@ -288,7 +380,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     addStudyTime: (seconds) => {
       if (ref.current) patch({ studySeconds: ref.current.studySeconds + seconds });
     },
-    progress: () => (ref.current ? pickLocal(ref.current) : {}),
+    progress: () => (ref.current ? delta(pickLocal(ref.current), baseRef.current) : {}),
     applyQuiz: (r, trial) => {
       if (!ref.current) return;
       const p: Profile = {
@@ -298,11 +390,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         ...(trial ? { trialQuizScore: r.score, earnedBonusMonth: r.bonus } : {}),
       };
       ref.current = p;
+      baseRef.current = pickLocal(p);
       setProfile(p);
       dirtyRef.current = false;
       setDirty(false);
       persist(p, false);
     },
+    sessionEnded,
     sync: () => sync(),
     reload: load,
     quizActive,

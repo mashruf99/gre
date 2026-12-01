@@ -66,6 +66,12 @@
       "type": "datetime",
       "index": true
     },
+    "reviewedBy": {
+      "type": "string"
+    },
+    "reviewedAt": {
+      "type": "datetime"
+    },
     "verifiedBy": {
       "type": "relation",
       "relation": "manyToOne",

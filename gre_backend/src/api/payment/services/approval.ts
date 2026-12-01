@@ -46,7 +46,8 @@ export default {
   async approvePayment(
     strapi: any,
     paymentDocumentId: string,
-    adminId: number | null
+    adminId: number | null,
+    reviewedBy: string | null = null
   ) {
     if (!paymentDocumentId) {
       throw new ValidationError('Payment documentId is required');
@@ -105,6 +106,8 @@ export default {
           period_start: startFrom.toISOString(),
           period_end: periodEnd.toISOString(),
           submitted_at: payment.submittedAt ?? now.toISOString(),
+          reviewed_by: reviewedBy,
+          reviewed_at: now.toISOString(),
           updated_at: now.toISOString(),
         });
 
@@ -126,6 +129,10 @@ export default {
         data: {
           accessExpiresAt: periodEnd.toISOString(),
           approvalStatus: 'approved',
+          // The assessment bonus is a one-time extra month: spent once paid out.
+          ...(Number(payment.bonusMonths) > 0
+            ? { earnedBonusMonth: false, bonusUsedAt: now.toISOString() }
+            : {}),
         },
       });
     });
@@ -155,7 +162,8 @@ export default {
     strapi: any,
     paymentDocumentId: string,
     adminId: number | null,
-    reason: string
+    reason: string,
+    reviewedBy: string | null = null
   ) {
     if (!paymentDocumentId) {
       throw new ValidationError('Payment documentId is required');
@@ -185,6 +193,8 @@ export default {
       .update({
         approval_status: 'rejected',
         rejection_reason: reason.trim(),
+        reviewed_by: reviewedBy,
+        reviewed_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       });
 

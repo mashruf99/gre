@@ -30,14 +30,21 @@ export default (config: any, { strapi }: { strapi: any }) => {
         .where({ session_id: payload.sessionId })
         .first();
 
-      if (session && session.status === 'revoked') {
+      // A token is only as good as its session: logged out, revoked,
+      // replaced by a newer sign-in, deleted or past its absolute lifetime
+      // all end it, even though the JWT itself has not expired yet.
+      // Only the student API is checked; the Strapi admin panel manages its
+      // own sessions.
+      const expired =
+        session?.absolute_expires_at && new Date(session.absolute_expires_at).getTime() < Date.now();
+      if (ctx.path.startsWith('/api/') && (!session || session.status !== 'active' || expired)) {
         ctx.status = 401;
         ctx.body = {
           data: null,
           error: {
             status: 401,
             name: 'UnauthorizedError',
-            message: 'Session revoked — logged in elsewhere',
+            message: 'Your session has ended. Please sign in again.',
             details: {},
           },
         };

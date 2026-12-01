@@ -16,6 +16,7 @@
       "target": "plugin::users-permissions.user"
     },
     "wordIds": { "type": "json", "required": true },
+    "formats": { "type": "json" },
     "trial": { "type": "boolean", "default": false },
     "deadline": { "type": "datetime", "required": true },
     "seconds": { "type": "integer", "required": true },

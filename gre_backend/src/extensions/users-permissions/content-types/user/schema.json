@@ -113,6 +113,10 @@
     "earnedBonusMonth": {
       "type": "boolean",
       "default": false
+    },
+    "bonusUsedAt": {
+      "type": "datetime",
+      "private": true
     }
   }
 }

@@ -87,8 +87,19 @@ export function freeWords(all: WordRow[]): WordRow[] {
   return (flagged.length ? flagged : all).slice(0, Math.max(TRIAL_SIZE, OPEN_CARDS));
 }
 
+/**
+ * Staff roles on the website, by role type so renaming a role in the Strapi
+ * panel changes nothing:
+ *   owner  everything: users, payments, words, wallet number, sales
+ *   admin  payments (approve, reject, history) and deleting student accounts
+ */
+export function isOwner(user: any): boolean {
+  return user?.role?.type === 'owner';
+}
+
+/** Any staff account (Admin or Owner). Staff study for free and never see the paywall. */
 export function isAdmin(user: any): boolean {
-  return user?.role?.name === 'Admin';
+  return user?.role?.type === 'admin' || isOwner(user);
 }
 
 export function hasPass(user: any): boolean {
@@ -104,6 +115,31 @@ export function firstOf(list: string | null | undefined): string {
       .map((s) => s.trim())
       .filter(Boolean)[0] ?? ''
   );
+}
+
+export const QUIZ_FORMATS = ['definition', 'blank', 'synonym', 'antonym', 'bangla'] as const;
+export type QuizFormat = (typeof QUIZ_FORMATS)[number];
+
+/** Same rule as the browser's `blankSentence`: the word's stem must appear in the sentence. */
+function hasBlank(w: WordRow): boolean {
+  if (!w.sentence) return false;
+  const lw = w.word.toLowerCase();
+  const stemLen = Math.max(3, Math.min(lw.length, lw.length > 5 ? lw.length - 2 : lw.length - 1));
+  const stem = lw.slice(0, stemLen).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`\\b${stem}[a-z]*`, 'i').test(w.sentence);
+}
+
+/**
+ * The format a question is actually asked in. A word with no data for the
+ * requested format (no sentence, no synonyms…) is asked as a definition
+ * match — the browser builds the question the same way.
+ */
+export function effectiveFormat(w: WordRow, wanted: string): QuizFormat {
+  if (wanted === 'blank' && hasBlank(w)) return 'blank';
+  if (wanted === 'synonym' && firstOf(w.syn)) return 'synonym';
+  if (wanted === 'antonym' && firstOf(w.ant)) return 'antonym';
+  if (wanted === 'bangla' && w.meaningBn) return 'bangla';
+  return 'definition';
 }
 
 /** What a correct answer looks like for each quiz format. */
@@ -129,6 +165,35 @@ export const sameAnswer = (a: unknown, b: unknown) => norm(a) !== '' && norm(a) 
 // ─── Progress validation ────────────────────────────────────────────────────
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const INT_MAX = 2147483647; // Postgres integer columns
+
+/** A real calendar date between 2000 and 2100, as YYYY-MM-DD. */
+function realDate(s: string): boolean {
+  if (!DATE_RE.test(s)) return false;
+  const d = new Date(s + 'T00:00:00Z');
+  const y = Number(s.slice(0, 4));
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s && y >= 2000 && y <= 2100;
+}
+
+/**
+ * Two devices (or two tabs) each hold part of the record. A sync merges what
+ * it brings into what is stored instead of replacing it: per word, the later
+ * update wins (the incoming one on a tie); per day, the larger count.
+ */
+export function mergeHistory(stored: unknown, incoming: History): History {
+  const out: History = { ...(plainObject(stored) ? (stored as History) : {}) };
+  for (const [k, e] of Object.entries(incoming)) {
+    const prev = out[k];
+    if (!prev || typeof prev.updatedDate !== 'string' || e.updatedDate >= prev.updatedDate) out[k] = e;
+  }
+  return out;
+}
+
+export function mergeDailyLog(stored: unknown, incoming: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = { ...(plainObject(stored) ? (stored as Record<string, number>) : {}) };
+  for (const [k, n] of Object.entries(incoming)) out[k] = Math.max(n, Number(out[k] ?? 0) || 0);
+  return out;
+}
 const MAX_HISTORY = 20000;
 const MAX_LOG_DAYS = 4000;
 
@@ -179,21 +244,21 @@ export function cleanProgress(body: any, current: any): { data: Record<string, u
   if ('wordHistory' in body) {
     const h = cleanHistory(body.wordHistory);
     if (!h) return { error: 'Invalid word history.' };
-    data.wordHistory = h;
+    data.wordHistory = mergeHistory(current?.wordHistory, h);
   }
   if ('dailyLog' in body) {
     const l = cleanDailyLog(body.dailyLog);
     if (!l) return { error: 'Invalid daily log.' };
-    data.dailyLog = l;
+    data.dailyLog = mergeDailyLog(current?.dailyLog, l);
   }
   if ('lastMasterId' in body) {
     const n = Number(body.lastMasterId);
-    if (!Number.isInteger(n) || n < 0) return { error: 'Invalid card number.' };
+    if (!Number.isInteger(n) || n < 0 || n > 1_000_000) return { error: 'Invalid card number.' };
     data.lastMasterId = n;
   }
   if ('targetExamDate' in body) {
     const d = body.targetExamDate;
-    if (d !== null && (typeof d !== 'string' || !DATE_RE.test(d))) return { error: 'Invalid exam date.' };
+    if (d !== null && (typeof d !== 'string' || !realDate(d))) return { error: 'Invalid exam date.' };
     data.targetExamDate = d;
   }
   if ('customDailyTarget' in body) {
@@ -205,7 +270,7 @@ export function cleanProgress(body: any, current: any): { data: Record<string, u
     const n = Number(body.studySeconds);
     if (!Number.isInteger(n) || n < 0) return { error: 'Invalid study time.' };
     // Only ever grows, so a stale tab cannot wind it back.
-    data.studySeconds = Math.max(n, Number(current?.studySeconds ?? 0));
+    data.studySeconds = Math.min(INT_MAX, Math.max(n, Number(current?.studySeconds ?? 0)));
   }
 
   return { data };

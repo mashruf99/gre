@@ -175,3 +175,20 @@ export function meaningOptions(card: Word, pool: Word[]) {
   const others = pool.filter((w) => w.masterId !== card.masterId && w.meaningEn).map((w) => w.meaningEn ?? '');
   return shuffle([answer, ...pick(others, answer)]);
 }
+
+/** Per word, the later update wins (the second argument on a tie). Same rule as the server. */
+export function mergeHistory(a: History, b: History): History {
+  const out: History = { ...a };
+  for (const [k, e] of Object.entries(b)) {
+    const prev = out[k];
+    if (!prev || e.updatedDate >= prev.updatedDate) out[k] = e;
+  }
+  return out;
+}
+
+/** Per day, the larger count. */
+export function mergeDailyLog(a: Record<string, number>, b: Record<string, number>): Record<string, number> {
+  const out = { ...a };
+  for (const [k, n] of Object.entries(b)) out[k] = Math.max(n, out[k] ?? 0);
+  return out;
+}

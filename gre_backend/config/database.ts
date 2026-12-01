@@ -3,7 +3,12 @@ import type { Core } from '@strapi/strapi';
 import { isDatabaseClientKind } from '@strapi/database';
 
 const config = ({ env }: Core.Config.Shared.ConfigParams): Core.Config.Database => {
-  const client = env('DATABASE_CLIENT', 'sqlite');
+  const client = env('DATABASE_CLIENT', 'postgres');
+
+  // SQLite on Railway lives on a disk that is wiped on every redeploy.
+  if (env('NODE_ENV') === 'production' && client !== 'postgres') {
+    throw new Error(`DATABASE_CLIENT is "${client}" in production. Set DATABASE_CLIENT=postgres.`);
+  }
 
   if (!isDatabaseClientKind(client)) {
     throw new Error(

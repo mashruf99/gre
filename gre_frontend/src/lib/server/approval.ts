@@ -70,6 +70,8 @@ export function sessionCookie(jwt: string) {
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax' as const,
     path: '/',
-    maxAge: 60 * 60 * 24 * 7,
+    // Matches the backend session (config/plugins.ts, 24h): a longer cookie
+    // would only carry a token the backend no longer accepts.
+    maxAge: 60 * 60 * 24,
   };
 }

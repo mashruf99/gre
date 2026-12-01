@@ -14,6 +14,7 @@ export default {
     { method: 'POST', path: '/study/admin/users/:id/extend', handler: 'admin.extend', config: { policies: [], auth: {} } },
     { method: 'POST', path: '/study/admin/users/:id/revoke', handler: 'admin.revoke', config: { policies: [], auth: {} } },
     { method: 'POST', path: '/study/admin/users/:id/sign-out', handler: 'admin.signOut', config: { policies: [], auth: {} } },
+    { method: 'DELETE', path: '/study/admin/users/:id', handler: 'admin.deleteUser', config: { policies: [], auth: {} } },
     { method: 'GET', path: '/study/admin/payments', handler: 'admin.payments', config: { policies: [], auth: {} } },
     { method: 'POST', path: '/study/admin/payments/:id/approve', handler: 'admin.approve', config: { policies: [], auth: {} } },
     { method: 'POST', path: '/study/admin/payments/:id/reject', handler: 'admin.reject', config: { policies: [], auth: {} } },

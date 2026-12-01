@@ -483,6 +483,8 @@ export interface ApiPaymentPayment extends Struct.CollectionTypeSchema {
     periodStart: Schema.Attribute.DateTime;
     publishedAt: Schema.Attribute.DateTime;
     rejectionReason: Schema.Attribute.Text;
+    reviewedAt: Schema.Attribute.DateTime;
+    reviewedBy: Schema.Attribute.String;
     senderNumber: Schema.Attribute.String & Schema.Attribute.Required;
     submittedAt: Schema.Attribute.DateTime;
     totalMonths: Schema.Attribute.Integer &
@@ -522,6 +524,7 @@ export interface ApiQuizSessionQuizSession extends Struct.CollectionTypeSchema {
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
     deadline: Schema.Attribute.DateTime & Schema.Attribute.Required;
+    formats: Schema.Attribute.JSON;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
     localizations: Schema.Attribute.Relation<
       'oneToMany',
@@ -1045,6 +1048,7 @@ export interface PluginUsersPermissionsUser
     > &
       Schema.Attribute.DefaultTo<'pending'>;
     blocked: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
+    bonusUsedAt: Schema.Attribute.DateTime & Schema.Attribute.Private;
     confirmationToken: Schema.Attribute.String & Schema.Attribute.Private;
     confirmed: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
     createdAt: Schema.Attribute.DateTime;

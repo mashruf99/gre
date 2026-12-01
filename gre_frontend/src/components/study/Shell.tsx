@@ -107,7 +107,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <div className="mb-4 border-t pt-4">
               <p className="truncate text-xs text-muted-foreground">{ws.user.email}</p>
               <p className="mt-1 font-mono text-xs text-primary">
-                {ws.isAdmin ? 'UNLIMITED · ADMIN' : ws.isPaid ? 'ACTIVE PRO PASS' : 'FREE STUDY HAND'}
+                {ws.isOwner ? 'UNLIMITED · OWNER' : ws.isAdmin ? 'UNLIMITED · ADMIN' : ws.isPaid ? 'ACTIVE PRO PASS' : 'FREE STUDY HAND'}
               </p>
             </div>
             <JijiWidget state={jiji.state} message={jiji.message} />
@@ -120,7 +120,19 @@ export function Shell({ children }: { children: ReactNode }) {
             <span className="utility-pill">🔥 Streak: {streak}d</span>
             <label className="utility-pill">
               📅 Exam:
-              <input aria-label="Exam date" type="date" value={ws.examDate} onChange={(e) => ws.setExamDate(e.target.value)} />
+              <input
+                aria-label="Exam date"
+                type="date"
+                min="2000-01-01"
+                max="2100-12-31"
+                value={ws.examDate}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  // Typing a year digit by digit passes through dates like 0002-…;
+                  // only a real date in range is kept.
+                  if (!v || (/^\d{4}-\d{2}-\d{2}$/.test(v) && v >= '2000-01-01' && v <= '2100-12-31')) ws.setExamDate(v);
+                }}
+              />
             </label>
             <Link href="/history" className="utility-pill">
               🏆 Mastered: {Object.keys(ws.mastered).length} / {ws.totalWords}

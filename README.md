@@ -37,12 +37,19 @@ The UI follows the reference design in `wordsmart-learn-main/` (git-ignored, kep
 - A student sends money, then enters the sender number and TrxID.
 - An admin approves the payment. The pass then extends by calendar months from whichever is later: today or the current expiry.
 
-**Admin** (`/admin`, Admin role only):
+**Staff roles.** Two website roles use the admin page (`/admin`), and one Strapi panel role:
 
-- **Users**: +1 month, end a pass, sign the account out on all devices.
-- **Payment approvals**: approve or reject, and set the wallet number students send money to.
-- **Word manager**: add or edit one word, or bulk-import JSON.
-- **Sales**: revenue by wallet, by package and by month.
+| Where | Role | Can do |
+|---|---|---|
+| Website | **Owner** | Everything below, plus +1 month / end a pass / sign out all, the word manager, the wallet number and sales. `ADMIN_EMAILS` accounts become Owner. |
+| Website | **Admin** | Approve or reject payments, see the payment history (who decided and when), see users, delete student accounts. |
+| Strapi panel (`:1337/admin`) | **Payment Manager** | See every payment, approve or reject pending ones (approving extends the pass, like the website), see users, delete student accounts. Cannot edit amounts, users or words. |
+
+- Make someone a website Admin in the Strapi panel: Content Manager → User → set Role to Admin.
+- Give someone panel access: Settings → Users → Invite new user → role Payment Manager. You stay Super Admin.
+- A decision is final: an approved or rejected payment cannot be changed back. Rejecting needs a reason.
+- Deleted students' payments stay in the history. Only the Owner deletes Admins; nobody deletes the Owner from the website, and in the panel only a Super Admin can delete website staff.
+- The roles and their permissions are rewritten on every backend start (`src/index.ts`, `src/panel-roles.ts`).
 
 **Anti-sharing.** An account holds at most 2 active sessions; signing in on a 3rd device signs out the oldest. This replaces the reference's 2-device lock.
 
@@ -99,7 +106,7 @@ INTERNAL_API_SECRET=<same value as the backend>
 
 **What the first boot creates.** Strapi creates the Student and Admin roles and every permission the app needs (see `gre_backend/src/index.ts`). Nothing has to be set up by hand in the Strapi admin panel.
 
-**Your first admin.** Sign up with an address listed in `ADMIN_EMAILS`. Your account becomes Admin on its first visit to the workspace.
+**Your first admin.** Sign up with an address listed in `ADMIN_EMAILS`. Your account becomes Owner on its first visit to the workspace, once the address is proven: signed in with Google, or confirmed by email while `EMAIL_VERIFICATION_ENABLED=true`.
 
 **Email in development.** With no `EMAIL_API_KEY`, account emails (with their links) are printed in the backend terminal.
 

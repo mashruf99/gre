@@ -1,11 +1,15 @@
 /**
  * Admin table: users, payment approvals, the word list and the wallet number.
  *
- * Every handler checks the Admin role itself. The route grants already keep
+ * Two staff roles:
+ *   Admin  payments (approve, reject, history), the user list, deleting students
+ *   Owner  all of that, plus passes by hand, sign-outs, words, wallet number
+ *
+ * Every handler checks the role itself. The route grants already keep
  * students out; this is the second lock, so a grant added by mistake in the
  * Strapi panel does not hand the admin table to everyone.
  */
-import { invalidateWords, isAdmin } from '../../../utils/study';
+import { invalidateWords, isAdmin, isOwner } from '../../../utils/study';
 import { TRIAL_SIZE } from '../../../utils/study-rules';
 
 const USER = 'plugin::users-permissions.user';
@@ -18,6 +22,16 @@ function guard(ctx: any): boolean {
   ctx.body = { error: 'Admins only.' };
   return false;
 }
+
+function ownerGuard(ctx: any): boolean {
+  if (isOwner(ctx.state.user)) return true;
+  ctx.status = 403;
+  ctx.body = { error: 'Only the owner can do this.' };
+  return false;
+}
+
+/** Shown on the payment as who approved or rejected it. */
+const reviewer = (ctx: any) => `${ctx.state.user.email} (website)`;
 
 function addMonths(from: Date, months: number): Date {
   const d = new Date(from);
@@ -71,7 +85,7 @@ export default {
         'earnedBonusMonth',
         'provider',
       ],
-      populate: { role: { select: ['name'] } },
+      populate: { role: { select: ['name', 'type'] } },
       orderBy: { createdAt: 'desc' },
     });
 
@@ -82,6 +96,7 @@ export default {
         username: u.username,
         createdAt: u.createdAt,
         role: u.role?.name ?? null,
+        roleType: u.role?.type ?? null,
         accessExpiresAt: u.accessExpiresAt ?? null,
         blocked: !!u.blocked,
         provider: u.provider,
@@ -96,7 +111,7 @@ export default {
 
   /** POST /study/admin/users/:id/extend  { months } */
   async extend(ctx: any) {
-    if (!guard(ctx)) return;
+    if (!ownerGuard(ctx)) return;
     const months = Math.min(12, Math.max(1, Number(ctx.request.body?.months ?? 1) || 1));
     const user = await strapi.db.query(USER).findOne({ where: { id: Number(ctx.params.id) } });
     if (!user) return ctx.notFound('User not found.');
@@ -110,7 +125,7 @@ export default {
 
   /** POST /study/admin/users/:id/revoke — ends the pass now. */
   async revoke(ctx: any) {
-    if (!guard(ctx)) return;
+    if (!ownerGuard(ctx)) return;
     const id = Number(ctx.params.id);
     if (id === ctx.state.user.id) return ctx.badRequest('You cannot revoke your own access.');
     await strapi.db.query(USER).update({ where: { id }, data: { accessExpiresAt: new Date().toISOString() } });
@@ -119,12 +134,37 @@ export default {
 
   /** POST /study/admin/users/:id/sign-out — signs the account out everywhere. */
   async signOut(ctx: any) {
-    if (!guard(ctx)) return;
+    if (!ownerGuard(ctx)) return;
     const count = await strapi.db
       .connection('strapi_sessions')
       .where({ user_id: String(Number(ctx.params.id)), origin: 'users-permissions', status: 'active' })
       .update({ status: 'revoked' });
     ctx.body = { ok: true, revoked: count };
+  },
+
+  /**
+   * DELETE /study/admin/users/:id — deletes a student account.
+   *
+   * Their payments stay (with no user) so the payment history and sales add
+   * up. An Admin can delete students only; the Owner can also delete Admins.
+   * Nobody deletes an Owner or themselves here.
+   */
+  async deleteUser(ctx: any) {
+    if (!guard(ctx)) return;
+    const id = Number(ctx.params.id);
+    if (!Number.isInteger(id) || id < 1) return ctx.badRequest('Invalid user.');
+    if (id === ctx.state.user.id) return ctx.badRequest('You cannot delete your own account here.');
+
+    const target = await strapi.db.query(USER).findOne({ where: { id }, populate: { role: true } });
+    if (!target) return ctx.notFound('User not found.');
+    if (isOwner(target)) return ctx.forbidden('The owner account cannot be deleted here.');
+    if (isAdmin(target) && !isOwner(ctx.state.user)) return ctx.forbidden('Only the owner can delete an admin.');
+
+    await strapi.db.connection('strapi_sessions').where({ user_id: String(id), origin: 'users-permissions' }).del();
+    await strapi.db.query('api::quiz-session.quiz-session').deleteMany({ where: { user: id } });
+    await strapi.db.query(USER).delete({ where: { id } });
+    strapi.log.info(`[admin] ${ctx.state.user.email} deleted user #${id} (${target.email})`);
+    ctx.body = { ok: true };
   },
 
   /** GET /study/admin/payments */
@@ -147,6 +187,8 @@ export default {
         transactionId: p.transactionId,
         status: p.approval_status,
         rejectionReason: p.rejectionReason ?? null,
+        reviewedBy: p.reviewedBy ?? null,
+        reviewedAt: p.reviewedAt ?? null,
         createdAt: p.submittedAt ?? p.createdAt,
       })),
     };
@@ -158,12 +200,8 @@ export default {
     try {
       const payment = await strapi
         .service('api::payment.approval')
-        .approvePayment(strapi, ctx.params.id, ctx.state.user.id);
-      // The assessment bonus is a one-time extra month: spent once it is paid out.
-      if (payment?.bonusMonths > 0 && payment?.user?.id) {
-        await strapi.db.query(USER).update({ where: { id: payment.user.id }, data: { earnedBonusMonth: false } });
-      }
-      ctx.body = { ok: true };
+        .approvePayment(strapi, ctx.params.id, ctx.state.user.id, reviewer(ctx));
+      ctx.body = { ok: true, periodEnd: payment?.periodEnd ?? null };
     } catch (err: any) {
       ctx.status = err.status ?? 400;
       ctx.body = { error: err.message ?? 'Could not approve this payment.' };
@@ -175,7 +213,9 @@ export default {
     if (!guard(ctx)) return;
     const reason = String(ctx.request.body?.reason ?? '').trim() || 'Payment could not be verified.';
     try {
-      await strapi.service('api::payment.approval').rejectPayment(strapi, ctx.params.id, ctx.state.user.id, reason);
+      await strapi
+        .service('api::payment.approval')
+        .rejectPayment(strapi, ctx.params.id, ctx.state.user.id, reason, reviewer(ctx));
       ctx.body = { ok: true };
     } catch (err: any) {
       ctx.status = err.status ?? 400;
@@ -185,7 +225,7 @@ export default {
 
   /** POST /study/admin/words  { words: [...], markFree } — upsert by card number. */
   async importWords(ctx: any) {
-    if (!guard(ctx)) return;
+    if (!ownerGuard(ctx)) return;
     const list = ctx.request.body?.words;
     const markFree = ctx.request.body?.markFree === true;
     if (!Array.isArray(list) || !list.length) return ctx.badRequest('Send a non-empty "words" array.');
@@ -230,7 +270,7 @@ export default {
 
   /** DELETE /study/admin/words/:masterId */
   async deleteWord(ctx: any) {
-    if (!guard(ctx)) return;
+    if (!ownerGuard(ctx)) return;
     const masterId = Number(ctx.params.masterId);
     const n = await strapi.db.query('api::word.word').deleteMany({ where: { masterId } });
     invalidateWords();
@@ -239,7 +279,7 @@ export default {
 
   /** PUT /study/admin/settings  { walletNumber } */
   async settings(ctx: any) {
-    if (!guard(ctx)) return;
+    if (!ownerGuard(ctx)) return;
     const walletNumber = String(ctx.request.body?.walletNumber ?? '').trim();
     if (!/^01[3-9]\d{8}$/.test(walletNumber)) return ctx.badRequest('Enter an 11-digit mobile number.');
     const store = strapi.store({ type: 'plugin', name: 'study', key: 'settings' });

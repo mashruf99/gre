@@ -12,7 +12,9 @@ export function WorkspaceGate({ children }: { children: ReactNode }) {
   const router = useRouter();
 
   useEffect(() => {
-    if (!loading && !user) router.replace('/login');
+    if (!loading && !user) {
+      router.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+    }
   }, [loading, user, router]);
 
   if (loading || !user) return <FullMessage text="Opening your study table…" />;

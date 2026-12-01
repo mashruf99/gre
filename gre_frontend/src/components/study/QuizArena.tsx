@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { apiJson } from '@/lib/api';
-import { FORMATS, LETTERS, QUIZ_MODES, buildQuestion, inPile, shuffle, type Pile, type Question, type QuizFormat } from '@/lib/words';
+import { FORMATS, LETTERS, buildQuestion, inPile, shuffle, type Pile, type Question, type QuizFormat } from '@/lib/words';
 import { Definition } from './Definition';
 import { JijiBar, type JijiState } from './Jiji';
 import { useWs, type QuizResult } from './Workspace';
@@ -49,13 +49,21 @@ export function QuizArena() {
     const picks = trialMode ? ws.trialHand.slice(0, trialCount) : shuffle(candidates).slice(0, Math.min(len, maxQuiz));
     if (!picks.length) return;
     setBusy(true);
+    // The server picks each question's format (and scores by it).
+    let formats: Record<string, QuizFormat> = {};
     try {
-      const d = await apiJson<{ id: string; deadline: string }>('/study/quiz/start', {
+      const d = await apiJson<{ id: string; deadline: string; formats: Record<string, QuizFormat> }>('/study/quiz/start', {
         method: 'POST',
-        body: JSON.stringify({ ids: picks.map((w) => w.masterId), trial: trialMode }),
+        body: JSON.stringify({ ids: picks.map((w) => w.masterId), trial: trialMode, format }),
       });
       session.current = { id: d.id, deadline: new Date(d.deadline).getTime() };
+      formats = d.formats ?? {};
     } catch (err) {
+      if ((err as { status?: number }).status === 401) {
+        setBusy(false);
+        ws.sessionEnded();
+        return;
+      }
       toast.error((err as Error).message || 'Could not start this hand. Please try again.');
       setBusy(false);
       return;
@@ -67,9 +75,7 @@ export function QuizArena() {
     const distractors = ws.words.length >= 4 ? ws.words : ws.freeWords;
     setTrial(trialMode);
     setQs(
-      picks.map((w) =>
-        buildQuestion(w, format === 'mixed' ? (QUIZ_MODES[Math.floor(Math.random() * QUIZ_MODES.length)] ?? 'definition') : format, distractors)
-      )
+      picks.map((w) => buildQuestion(w, formats[w.masterId] ?? 'definition', distractors))
     );
     setI(0);
     setResult(null);
@@ -97,8 +103,12 @@ export function QuizArena() {
         s: good ? 'CORRECT!' : 'STUDY MODE',
         m: r.bonus && trial ? 'Winning hand! Your extra month is unlocked.' : 'Hand complete. Your correct answers are now Mastered.',
       });
-    } catch {
+    } catch (err) {
       ending.current = false;
+      if ((err as { status?: number }).status === 401) {
+        ws.sessionEnded();
+        return;
+      }
       setSaveError(true);
       toast.error('Your score could not sync. Keep this page open and retry.');
     } finally {

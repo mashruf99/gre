@@ -11,11 +11,42 @@
  */
 
 import { syncAuthEmails } from './auth-emails';
+import { protectStaffAccounts, syncPanelRoles } from './panel-roles';
 import {
   syncGoogleProvider,
   subscribeProviderUserDefaults,
   overrideGoogleProfile,
 } from './google-auth';
+
+/** What every signed-in staff account needs to open the workspace. */
+const STAFF_BASE = [
+  'api::profile.profile.me',
+  'api::study.study.state',
+  'api::study.study.words',
+  'api::study.study.progress',
+  'api::study.study.startQuiz',
+  'api::study.study.finishQuiz',
+  'plugin::users-permissions.auth.logout',
+];
+
+/** The Admin role's job. */
+const ADMIN_ACTIONS = [
+  'api::study.admin.users',
+  'api::study.admin.deleteUser',
+  'api::study.admin.payments',
+  'api::study.admin.approve',
+  'api::study.admin.reject',
+];
+
+/** Only the Owner: the word list, the wallet number, and passes by hand. */
+const OWNER_ACTIONS = [
+  'api::study.admin.extend',
+  'api::study.admin.revoke',
+  'api::study.admin.signOut',
+  'api::study.admin.importWords',
+  'api::study.admin.deleteWord',
+  'api::study.admin.settings',
+];
 
 /** Grants that must exist: role name → route actions. */
 const REQUIRED_GRANTS: Record<string, string[]> = {
@@ -64,26 +95,12 @@ const REQUIRED_GRANTS: Record<string, string[]> = {
     'api::study.study.startQuiz',
     'api::study.study.finishQuiz',
     'api::study.study.submitPayment',
+    'plugin::users-permissions.auth.logout',
   ],
-  Admin: [
-    'api::profile.profile.me',
-    'api::study.study.state',
-    'api::study.study.words',
-    'api::study.study.progress',
-    'api::study.study.startQuiz',
-    'api::study.study.finishQuiz',
-    'api::study.study.submitPayment',
-    'api::study.admin.users',
-    'api::study.admin.extend',
-    'api::study.admin.revoke',
-    'api::study.admin.signOut',
-    'api::study.admin.payments',
-    'api::study.admin.approve',
-    'api::study.admin.reject',
-    'api::study.admin.importWords',
-    'api::study.admin.deleteWord',
-    'api::study.admin.settings',
-  ],
+  /** Payments (approve, reject, history) and deleting student accounts. */
+  Admin: [...STAFF_BASE, ...ADMIN_ACTIONS],
+  /** Everything Admin has, plus the word list, the wallet number and passes. */
+  Owner: [...STAFF_BASE, ...ADMIN_ACTIONS, ...OWNER_ACTIONS],
 };
 
 /**
@@ -94,10 +111,38 @@ const REQUIRED_GRANTS: Record<string, string[]> = {
  * the server. If someone ticks a box in the Strapi panel that would expose
  * them directly, the next boot takes it away again.
  */
-const FORBIDDEN_GRANTS: Record<string, string[]> = Object.fromEntries(
+const FORBIDDEN_GRANTS: Record<string, string[]> = {
+  // The Admin role never gets the Owner's tools, even if ticked in the panel.
+  Admin: OWNER_ACTIONS,
+  ...Object.fromEntries(
   ['Student', 'Authenticated', 'Public'].map((role) => [
     role,
     [
+      /**
+       * The plugin's own register route makes accounts with no role this app
+       * uses (they 403 everywhere). Sign-up goes through /auth/register-free.
+       */
+      'plugin::users-permissions.auth.register',
+      /**
+       * Raw user and role routes: a stray `user.update` grant would let a
+       * student write their own accessExpiresAt.
+       */
+      'plugin::users-permissions.user.find',
+      'plugin::users-permissions.user.findOne',
+      'plugin::users-permissions.user.create',
+      'plugin::users-permissions.user.update',
+      'plugin::users-permissions.user.destroy',
+      'plugin::users-permissions.user.count',
+      'plugin::users-permissions.role.find',
+      'plugin::users-permissions.role.findOne',
+      'plugin::users-permissions.role.createRole',
+      'plugin::users-permissions.role.updateRole',
+      'plugin::users-permissions.role.deleteRole',
+      // Nothing here stores media.
+      'plugin::upload.content-api.find',
+      'plugin::upload.content-api.findOne',
+      'plugin::upload.content-api.upload',
+      'plugin::upload.content-api.destroy',
       'api::word.word.find',
       'api::word.word.findOne',
       'api::quiz-session.quiz-session.find',
@@ -105,18 +150,26 @@ const FORBIDDEN_GRANTS: Record<string, string[]> = Object.fromEntries(
       'api::payment.payment.find',
       'api::payment.payment.findOne',
       'api::study.admin.users',
+      'api::study.admin.deleteUser',
+      'api::study.admin.extend',
+      'api::study.admin.revoke',
+      'api::study.admin.signOut',
       'api::study.admin.payments',
       'api::study.admin.approve',
+      'api::study.admin.reject',
       'api::study.admin.importWords',
+      'api::study.admin.deleteWord',
       'api::study.admin.settings',
     ],
   ])
-);
+  ),
+};
 
-/** Roles the app relies on. A fresh database has neither. */
+/** Roles the app relies on. A fresh database has none of them. */
 const ROLES = [
   { name: 'Student', type: 'student', description: 'Studies words and takes quizzes' },
-  { name: 'Admin', type: 'admin', description: 'Runs the admin table' },
+  { name: 'Admin', type: 'admin', description: 'Approves payments, sees payment history, deletes student accounts' },
+  { name: 'Owner', type: 'owner', description: 'Everything: users, payments, words, wallet number, sales' },
 ];
 
 async function ensureRoles(strapi: any) {
@@ -135,6 +188,27 @@ const INDEXES: { name: string; sql: string }[] = [
   {
     name: 'strapi_sessions_session_id_idx',
     sql: 'CREATE INDEX IF NOT EXISTS strapi_sessions_session_id_idx ON strapi_sessions (session_id)',
+  },
+  /**
+   * Strapi 5 enforces `unique` in schema.json in the app only (check, then
+   * insert), so two requests at once can both pass. These make the database
+   * refuse the second one.
+   */
+  {
+    name: 'payments_transaction_id_uq',
+    sql: 'CREATE UNIQUE INDEX IF NOT EXISTS payments_transaction_id_uq ON payments (transaction_id)',
+  },
+  {
+    name: 'words_master_id_uq',
+    sql: 'CREATE UNIQUE INDEX IF NOT EXISTS words_master_id_uq ON words (master_id)',
+  },
+  {
+    name: 'words_word_uq',
+    sql: 'CREATE UNIQUE INDEX IF NOT EXISTS words_word_uq ON words (word)',
+  },
+  {
+    name: 'up_users_email_lower_uq',
+    sql: 'CREATE UNIQUE INDEX IF NOT EXISTS up_users_email_lower_uq ON up_users (lower(email))',
   },
   {
     name: 'payments_status_submitted_idx',
@@ -218,6 +292,14 @@ export default {
     } catch (err) {
       strapi.log.error('[bootstrap] failed to sync permissions:', err);
     }
+
+    try {
+      await syncPanelRoles(strapi);
+      strapi.log.info('[bootstrap] panel role Payment Manager synced');
+    } catch (err) {
+      strapi.log.error('[bootstrap] failed to sync panel roles:', err);
+    }
+    protectStaffAccounts(strapi);
 
     try {
       await syncAuthEmails(strapi);

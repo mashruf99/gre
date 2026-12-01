@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { sessionCookie } from '@/lib/server/approval';
 import {
   backendFetch,
   errorMessage,
@@ -82,13 +83,7 @@ export async function POST(request: NextRequest) {
 
     const response = NextResponse.json({ user: loginData.user });
 
-    response.cookies.set('jwt', loginData.jwt, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 60 * 60 * 24 * 7, // 7 days
-    });
+    response.cookies.set(sessionCookie(loginData.jwt));
 
     return response;
   } catch (err) {

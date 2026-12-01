@@ -31,7 +31,13 @@ export function StudyMetrics() {
             className="field h-7 w-20 text-xs"
             placeholder="Auto"
             value={profile.customDailyTarget ?? ''}
-            onChange={(e) => setTarget(e.target.value ? Math.max(1, Math.min(5000, Number(e.target.value))) : null)}
+            step={1}
+            onChange={(e) => {
+              // Whole cards only: the server refuses 2.5, and a refused value
+              // used to hold back every later sync.
+              const n = Math.round(Number(e.target.value));
+              setTarget(e.target.value && Number.isFinite(n) ? Math.max(1, Math.min(5000, n)) : null);
+            }}
           />
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTarget(profile.customDailyTarget === null ? 20 : null)}>
             {profile.customDailyTarget === null ? '✎ Set manually' : 'Use auto'}

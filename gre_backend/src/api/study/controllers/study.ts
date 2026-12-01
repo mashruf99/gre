@@ -1,10 +1,13 @@
 import {
+  QUIZ_FORMATS,
   cleanProgress,
+  effectiveFormat,
   expectedAnswer,
   freeWords,
   getWords,
   hasPass,
   isAdmin,
+  isOwner,
   profileOf,
   sameAnswer,
   todayKey,
@@ -30,12 +33,22 @@ export async function walletNumber(): Promise<string> {
   return settings?.walletNumber || DEFAULT_WALLET_NUMBER;
 }
 
-/** Comma-separated owner emails that are made Admin on their next visit. */
+/** Comma-separated owner emails that are made Owner on their next visit. */
 function ownerEmails(): string[] {
   return String(process.env.ADMIN_EMAILS ?? '')
     .split(',')
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
+}
+
+/**
+ * Only an address the owner has proven gets Admin: a Google account, or a
+ * confirmed email while verification is on. Otherwise anyone could sign up
+ * first with the owner's address and be promoted.
+ */
+function provenEmail(user: any): boolean {
+  if (user.provider === 'google') return true;
+  return String(process.env.EMAIL_VERIFICATION_ENABLED) === 'true' && user.confirmed === true;
 }
 
 async function freshUser(id: number) {
@@ -48,13 +61,13 @@ export default {
     let user = await freshUser(ctx.state.user.id);
     if (!user) return ctx.unauthorized();
 
-    if (!isAdmin(user) && ownerEmails().includes(String(user.email).toLowerCase())) {
-      const admin = await strapi.db
+    if (!isOwner(user) && ownerEmails().includes(String(user.email).toLowerCase()) && provenEmail(user)) {
+      const owner = await strapi.db
         .query('plugin::users-permissions.role')
-        .findOne({ where: { name: 'Admin' } });
-      if (admin) {
-        await strapi.db.query(USER).update({ where: { id: user.id }, data: { role: admin.id } });
-        strapi.log.info(`[study] ${user.email} is listed in ADMIN_EMAILS — promoted to Admin`);
+        .findOne({ where: { type: 'owner' } });
+      if (owner) {
+        await strapi.db.query(USER).update({ where: { id: user.id }, data: { role: owner.id } });
+        strapi.log.info(`[study] ${user.email} is listed in ADMIN_EMAILS — promoted to Owner`);
         user = await freshUser(user.id);
       }
     }
@@ -69,6 +82,7 @@ export default {
       profile: profileOf(user),
       isPaid: hasPass(user),
       isAdmin: isAdmin(user),
+      isOwner: isOwner(user),
       pendingPayment: pending > 0,
       totalWords: words.all.length,
       plans: PLANS,
@@ -129,14 +143,26 @@ export default {
       return ctx.forbidden('A study pass is required for custom quizzes.');
     }
 
+    // The server decides each question's format and scores by it, so the
+    // browser cannot pick an easier answer key after the fact.
+    const wanted = String(body.format ?? 'mixed');
+    if (wanted !== 'mixed' && !(QUIZ_FORMATS as readonly string[]).includes(wanted)) {
+      return ctx.badRequest('Unknown quiz format.');
+    }
+    const formats: Record<string, string> = {};
+    for (const id of ids) {
+      const pick = wanted === 'mixed' ? QUIZ_FORMATS[Math.floor(Math.random() * QUIZ_FORMATS.length)] : wanted;
+      formats[id] = effectiveFormat(byId.get(id)!, pick);
+    }
+
     const seconds = trial ? TRIAL_SECONDS : ids.length * SECONDS_PER_QUESTION;
     const deadline = new Date(Date.now() + seconds * 1000);
 
     const session = await strapi.db.query('api::quiz-session.quiz-session').create({
-      data: { user: user.id, wordIds: ids, trial, deadline: deadline.toISOString(), seconds, completed: false },
+      data: { user: user.id, wordIds: ids, formats, trial, deadline: deadline.toISOString(), seconds, completed: false },
     });
 
-    ctx.body = { id: session.documentId, deadline: deadline.toISOString(), seconds };
+    ctx.body = { id: session.documentId, deadline: deadline.toISOString(), seconds, formats };
   },
 
   /**
@@ -157,6 +183,8 @@ export default {
     if (session.completed) return ctx.badRequest('This quiz was already completed.');
 
     const ids: number[] = (Array.isArray(session.wordIds) ? session.wordIds : []).map(Number);
+    const formats: Record<string, string> =
+      session.formats && typeof session.formats === 'object' ? session.formats : {};
     if (answers.length > ids.length) return ctx.badRequest('Too many answers.');
 
     // Claim the session first, so a double submit cannot score twice.
@@ -184,7 +212,7 @@ export default {
       seen.add(id);
       const w = byId.get(id);
       if (!w) continue;
-      const right = inTime && sameAnswer(a?.answer, expectedAnswer(w, String(a?.format ?? '')));
+      const right = inTime && sameAnswer(a?.answer, expectedAnswer(w, String(formats[id] ?? '')));
       if (right) {
         score++;
         mastered[w.word] = today;
@@ -192,14 +220,17 @@ export default {
       history[w.word] = { status: mastered[w.word] ? 'learned' : 'weak', updatedDate: today };
     }
 
-    const bonus = !!user.earnedBonusMonth || (session.trial && score >= BONUS_SCORE);
+    // One extra month per account, ever: once a payment has paid it out
+    // (bonusUsedAt), retaking the assessment cannot earn it again.
+    const bonus = !!user.earnedBonusMonth || (!user.bonusUsedAt && session.trial && score >= BONUS_SCORE);
+    const best = Math.max(score, Number(user.trialQuizScore ?? 0));
     await strapi.db.query(USER).update({
       where: { id: user.id },
       data: {
         ...data,
         wordHistory: history,
         masteredWords: mastered,
-        ...(session.trial ? { trialQuizScore: score, earnedBonusMonth: bonus } : {}),
+        ...(session.trial ? { trialQuizScore: best, earnedBonusMonth: bonus } : {}),
       },
     });
     await strapi.db.query('api::quiz-session.quiz-session').update({ where: { id: session.id }, data: { score } });
@@ -246,8 +277,14 @@ export default {
         },
       });
     } catch (err: any) {
+      // The unique index on transaction_id catches a double submit that
+      // slipped past the check above.
+      // (or the payment lifecycle's own duplicate check, an ApplicationError).
+      if (err?.code === '23505' || err?.name === 'ApplicationError' || /unique/i.test(String(err?.message))) {
+        return ctx.badRequest('This transaction ID has already been submitted.');
+      }
       strapi.log.error('[study] payment create failed:', err);
-      return ctx.badRequest('This transaction ID has already been submitted.');
+      return ctx.internalServerError('Could not save your payment. Please try again.');
     }
 
     ctx.body = { ok: true, totalMonths: plan.months + bonusMonths };

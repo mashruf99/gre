@@ -46,7 +46,16 @@ export function StudyDeck() {
   const card = deck[safe];
   const options = useMemo(() => (card ? meaningOptions(card, ws.words) : []), [card, ws.words]);
 
+  // The flip to the definition after an honesty check. Cleared whenever the
+  // card changes, or it would flip the NEXT card and show its answer.
+  const flipTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (flipTimer.current) clearTimeout(flipTimer.current);
+  }, []);
+
   const reset = () => {
+    if (flipTimer.current) clearTimeout(flipTimer.current);
+    flipTimer.current = null;
     setFace('front');
     setPicked(null);
   };
@@ -91,7 +100,10 @@ export function StudyDeck() {
     } else {
       setJiji({ s: 'MISSED!', m: 'Not quite. This card goes into your practice pile.' });
     }
-    setTimeout(() => setFace('def'), 750);
+    flipTimer.current = setTimeout(() => {
+      flipTimer.current = null;
+      setFace('def');
+    }, 750);
   };
 
   const filter = (fn: () => void) => {
